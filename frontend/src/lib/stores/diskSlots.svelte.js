@@ -13,6 +13,7 @@
 //   []         nothing on disk
 //   [files]    on disk, newest first (Show Local's file shape)
 import { api } from '../api.js';
+import { newSaves } from './newSaves.svelte.js';
 
 const KINDS_WITH_SEASON = new Set(['seasonPoster', 'seasonBackdrop', 'titlecard']);
 
@@ -80,10 +81,15 @@ export function diskSlots({ mediaType, tmdbId, title, year, collectionKind = nul
   return {
     check,
     files: (item) => known[slotKey(slotOf(item))],
-    /** After a save: the slot now holds this file. */
+    /** After a save: the slot now holds this file, and it is new to the servers. */
     saved(item, res) {
       if (!res?.relativePath) return;
-      const k = slotKey(slotOf(item));
+      const slot = slotOf(item);
+      const k = slotKey(slot);
+      // Not a film's own artwork: that is another title's.
+      if (slot.movieMediuxId === null) {
+        newSaves.add({ mediaType, tmdbId, slotKey: k, kind: slot.kind, path: res.savedPath });
+      }
       const prev = known[k] ?? [];
       const file = {
         name: res.fileName ?? res.relativePath.split('/').pop(),

@@ -7,12 +7,16 @@
   import { GRID_SIZES, columnCount, ASPECT_RATIO } from '../constants.js';
   import Icon from './Icon.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
+  import NewSavesBar from './NewSavesBar.svelte';
   import { diskSlots } from '../stores/diskSlots.svelte.js';
   import { swipeBack, bindHistoryBack } from '../backNavigation.js';
   import { untrack } from 'svelte';
   import { viewport } from '../stores/viewport.svelte.js';
 
-  let { item, mediaType, imageType, gridSize = 'medium', onClose, onGridSizeChange } = $props();
+  let { item, mediaType, imageType, gridSize = 'medium', onClose, onGridSizeChange,
+    // Update buttons for artwork just saved. `covered`: the update dialog is
+    // open on top, and owns the keyboard and swipes.
+    servers = {}, covered = false, onUpdate } = $props();
 
   // Browser back (edge swipe, Android back, trackpad swipe, mouse back
   // button) returns to the results instead of leaving the app.
@@ -81,6 +85,7 @@
   }
 
   function onWindowKeydown(e) {
+    if (covered) return;
     if (dialog.open) return; // the choice dialog owns the keyboard
     if (e.key === 'Escape') { onClose?.(); return; }
     // Control + 1..4 sets grid size (faithful to desktop).
@@ -155,7 +160,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} bind:innerWidth />
 
-<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open }}>
+<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open && !covered }}>
   <header class="g-head">
     <button class="btn btn-ghost back" onclick={() => onClose?.()}>
       <Icon name="back" size={16} /> Back
@@ -236,6 +241,8 @@
       </div>
     {/if}
   </div>
+
+  <NewSavesBar {item} {mediaType} {...servers} {onUpdate} />
 </div>
 
 <style>

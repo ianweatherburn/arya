@@ -27,6 +27,7 @@
   } from '../constants.js';
   import Icon from './Icon.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
+  import NewSavesBar from './NewSavesBar.svelte';
   import { diskSlots, slotOf, slotKey } from '../stores/diskSlots.svelte.js';
   import { swipeBack, bindHistoryBack } from '../backNavigation.js';
   import { untrack } from 'svelte';
@@ -35,7 +36,10 @@
 
   let {
     item, mediaType, initialKind = 'all', initialSeason = null, gridSize = 'medium',
-    preferredLanguages = ['xx', 'en'], onClose, onGridSizeChange
+    preferredLanguages = ['xx', 'en'], onClose, onGridSizeChange,
+    // Update buttons for artwork just saved. `covered`: the update dialog is
+    // open on top, and owns the keyboard and swipes.
+    servers = {}, covered = false, onUpdate
   } = $props();
 
   // Browser back (edge swipe, Android back, trackpad swipe, mouse back
@@ -520,6 +524,7 @@
   const viewTitle = $derived(view === 'sets' ? 'Sets' : (kindOf(view)?.title ?? view));
 
   function onWindowKeydown(e) {
+    if (covered) return;
     if (dialog.open) return; // the overwrite dialog owns the keyboard
     if (e.key === 'Escape') { onClose?.(); return; }
     if (e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -541,7 +546,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open }}>
+<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open && !covered }}>
   <header class="g-head">
     <button class="btn btn-ghost back" onclick={() => onClose?.()}>
       <Icon name="back" size={16} /> Back
@@ -869,6 +874,8 @@
       </div>
     {/snippet}
   </div>
+
+  <NewSavesBar {item} {mediaType} {...servers} {onUpdate} />
 </div>
 
 <style>

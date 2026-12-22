@@ -4,6 +4,13 @@
 
 export const RELEASES = [
   {
+    version: '1.81',
+    date: 'December 2026',
+    changes: [
+      'Update your servers from the artwork galleries: after you save images from TMDB, Mediux or ThePosterDB, a bar offers to send just those to Plex, Silo or both.'
+    ]
+  },
+  {
     version: '1.80',
     date: 'December 2026',
     changes: [

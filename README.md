@@ -24,6 +24,7 @@ and title cards on TMDB, Mediux and ThePosterDB, saves them to your asset folder
 - **See what you already have.** Each title lists the artwork saved on disk, and what Mediux has that you don't.
 - **Save whole sets.** Save a full Mediux set, one creator's title cards for every season, or only the missing files.
 - **Update Plex and Silo** with the saved artwork, one title at a time or both servers together.
+- **Send what you just saved** straight from the artwork gallery, without picking it out of a list.
 - **Scan a full library** and send the saved artwork for every title, with progress, history, cancel and resume.
 - **Works on a phone**, and can be added to the home screen.
 
@@ -184,6 +185,16 @@ with one **Update Servers** button, turn on **Combine Update Plex and Update Sil
 
 When a movie or show poster is replaced in Plex, its `Overlay` label is removed so that Kometa adds its overlay
 again on its next run. If Plex lists a title under another name or year, you can search Plex with different values.
+
+#### Send what you just saved
+
+After you save images in a gallery, a bar at the bottom offers **Update Plex** and **Update Silo**, or **Update
+Servers** if you combined them. It lists only the images you just saved, already selected, so you can check them and
+upload.
+
+- The 4K library is listed too, but starts unselected unless **Always update 4K library** is on.
+- Images wait in the bar until each server has them, or until you reload the page.
+- Season backdrops, and films saved from a collection's set, are not included.
 
 #### Silo
 

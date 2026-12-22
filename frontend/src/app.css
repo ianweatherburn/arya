@@ -135,7 +135,8 @@ a:hover { text-decoration: underline; }
 /* Toast */
 .toast-host {
   position: fixed;
-  bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));
+  /* --bottom-bar: height of a gallery's bottom bar (NewSavesBar), if shown. */
+  bottom: calc(max(20px, calc(env(safe-area-inset-bottom) + 12px)) + var(--bottom-bar, 0px));
   right: max(20px, env(safe-area-inset-right));
   display: flex;
   flex-direction: column;
