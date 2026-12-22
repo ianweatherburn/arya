@@ -7,7 +7,7 @@
   import { untrack } from 'svelte';
 
   let {
-    results = [], mediaType, query = '', showTmdbId = false, showFirstLocal = false, mediuxEnabled = false, siloEnabled = false, combineUpdates = false,
+    results = [], mediaType, query = '', showTmdbId = false, showFirstLocal = false, mediuxEnabled = false, plexEnabled = true, siloEnabled = false, combineUpdates = false,
     tmdbEnabled = true, tpdb = { enabled: false, scrape: false, zip: false },
     localRefreshKey = 0, pumUrl = '',
     onOpenGallery, onOpenMediux, onOpenTpdb, onPlexUpdate, onSiloUpdate, onServersUpdate
@@ -287,19 +287,21 @@
           
            </div>
 
-           <!-- Update Plex, with Update Silo underneath when Silo is set up.
-                Silo has no collections, so collections show Plex only. -->
+           <!-- Update Plex and Update Silo, for the servers that are set up. -->
            <div class="side">
-            {#if combineUpdates && siloEnabled && mediaType !== 'collection'}
+            {#if combineUpdates && plexEnabled && siloEnabled}
               <button class="btn servers-btn" onclick={() => onServersUpdate?.(item)}
                 title="Send the artwork saved locally for this title to Plex and Silo">
                 <Icon name="servers" size={15} /> Update Servers
               </button>
             {:else}
-            <button class="btn plex-btn" onclick={() => onPlexUpdate?.(item)}>
-              <Icon name="squareChevronRight" size={15} /> Update Plex
-            </button>
-            {#if siloEnabled && mediaType !== 'collection'}
+            {#if plexEnabled}
+              <button class="btn plex-btn" onclick={() => onPlexUpdate?.(item)}
+                title="Send the artwork saved locally for this title to Plex">
+                <Icon name="squareChevronRight" size={15} /> Update Plex
+              </button>
+            {/if}
+            {#if siloEnabled}
               <button class="btn silo-btn" onclick={() => onSiloUpdate?.(item)}
                 title="Send the artwork saved locally for this title to Silo">
                 <Icon name="pyramid" size={15} /> Update Silo

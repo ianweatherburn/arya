@@ -16,7 +16,8 @@
 //  Silo differences from Plex:
 //    - one catalog, so no 4K library and no section mappings;
 //    - no square-art slot (skipped with a note);
-//    - no collections (Silo's collections are its own, not Kometa folders);
+//    - collections are found by their TMDB source or by name, and take a
+//      poster and a backdrop only;
 //    - no Overlay label handling (that is a Kometa/Plex concern).
 //
 
@@ -33,7 +34,10 @@ struct SiloScanRequest: Content {
     let tmdbId: Int
     let title: String
     let year: String
-    let mediaType: String          // "tv" | "movie"
+    let mediaType: String          // "tv" | "movie" | "collection"
+    /// "movie" (default) or "series": which library folder to look in first
+    /// for a collection's artwork.
+    let collectionKind: String?
 }
 
 struct SiloTaskDTO: Content {
@@ -104,8 +108,11 @@ struct SiloController: RouteCollection {
         guard let key = conn.siloAPIKey else {
             throw Abort(.unprocessableEntity, reason: SiloService.SiloError.notConfigured.description)
         }
-        guard let mediaType = MediaType(rawValue: body.mediaType), mediaType != .collection else {
-            throw Abort(.unprocessableEntity, reason: "Update Silo supports movies and shows, not collections.")
+        guard let mediaType = MediaType(rawValue: body.mediaType) else {
+            throw Abort(.badRequest, reason: "Invalid mediaType.")
+        }
+        if mediaType == .collection {
+            return try await scanCollection(state: state, conn: conn, apiKey: key, body: body)
         }
         let isMovie = mediaType == .movie
         let item = ResolvedItem(tmdbId: body.tmdbId, title: body.title, year: body.year)
@@ -205,6 +212,63 @@ struct SiloController: RouteCollection {
         } catch let error as SiloService.SiloError {
             throw Abort(.badGateway, reason: error.description)
         }
+    }
+
+    /// A collection: its poster and backdrop, for every Silo collection that
+    /// is this one (Silo can hold one per library).
+    private func scanCollection(state: AppState, conn: EffectiveConnection, apiKey: String,
+                                body: SiloScanRequest) async throws -> SiloScanResponse {
+        let item = ResolvedItem(tmdbId: body.tmdbId, title: body.title, year: "", isCollection: true)
+        guard let folder = AssetFolderResolver.resolveCollection(
+            assetRoot: state.config.assetPath, item: item,
+            preferredLibrary: AssetFolderResolver.defaultCollectionLibrary(collectionKind: body.collectionKind)
+        ) else {
+            throw Abort(.unprocessableEntity, reason:
+                "Asset folder not found for '\(item.assetFolderName)' under the asset path.")
+        }
+        let scanner = AssetScanner(metadataPath: folder)
+        let assets = scanner.scanAssets()
+        let poster = scanner.findPoster(in: assets), backdrop = scanner.findBackdrop(in: assets)
+        guard poster != nil || backdrop != nil else {
+            throw Abort(.unprocessableEntity, reason:
+                "No collection poster or backdrop found at \(folder). Silo collections take no other artwork.")
+        }
+
+        let found: [SiloService.Collection]
+        let names: [String: String]
+        do {
+            found = try await state.silo.findCollections(
+                server: conn.siloServer, apiKey: apiKey, tmdbId: body.tmdbId, name: body.title)
+            names = found.count < 2 ? [:] : Dictionary(
+                try await state.silo.libraries(server: conn.siloServer, apiKey: apiKey).map { ($0.id, $0.name) },
+                uniquingKeysWith: { a, _ in a })
+        } catch let error as SiloService.SiloError {
+            throw Abort(.badGateway, reason: error.description)
+        }
+        guard !found.isEmpty else {
+            throw Abort(.unprocessableEntity, reason:
+                "Silo has no collection named '\(body.title)'. Create it in Silo first.")
+        }
+
+        var tasks: [SiloTaskDTO] = []
+        for c in found {
+            let library = c.libraries.compactMap { names[$0] }.joined(separator: ", ")
+            let suffix = library.isEmpty ? "" : " (\(library))"
+            for (type, label, path) in [(AssetType.collectionPoster, "Collection Poster", poster),
+                                        (.collectionBackdrop, "Collection Backdrop", backdrop)] {
+                guard let path else { continue }
+                tasks.append(SiloTaskDTO(taskId: UUID().uuidString, type: type.rawValue,
+                                         displayName: label + suffix, filePath: path, contentId: c.id))
+            }
+        }
+        var skipped: [String] = []
+        if scanner.findLogo(in: assets) != nil { skipped.append("logo") }
+        if scanner.findSquareArt(in: assets) != nil { skipped.append("square art") }
+        return SiloScanResponse(
+            tasks: tasks, assetFolder: folder, siloTitle: found[0].title,
+            warnings: skipped.isEmpty ? [] : [
+                "Skipped \(skipped.joined(separator: " and ")): Silo collections take a poster and a backdrop only."
+            ])
     }
 
     // MARK: - Upload

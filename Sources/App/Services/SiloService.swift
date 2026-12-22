@@ -3,7 +3,8 @@
 //  Arya
 //
 //  Client for the Silo media server's v2 API (https://siloserver.org), used
-//  by "Update Silo" to push the artwork saved on disk to Silo.
+//  by "Update Silo" to push the artwork saved on disk to Silo, and by the
+//  poster grid to list Silo's titles.
 //
 //  Contract (Silo contracts/api/v2/openapi.json):
 //    Auth            Authorization: Bearer <API key>. The artwork routes are
@@ -26,6 +27,12 @@
 //    Apply by URL    POST /admin/items/{id}/images/apply    JSON
 //                    {original_url, type}. Silo downloads the URL itself.
 //                    The only way to set an episode still (title card).
+//
+//    Collections     GET /admin/collections (all of them, not paged)
+//                    PUT /admin/collections/{id}/poster | /backdrop
+//                    multipart, image=<bytes>. No logo.
+//    Posters         poster_url in the admin lists is a signed link that
+//                    needs no key and expires.
 //
 //  Silo has no square-art slot, so square art is never sent.
 //  Applying or uploading an image locks the item's artwork in Silo, so a
@@ -142,6 +149,56 @@ final class SiloService: Sendable {
         let type: String?
     }
 
+    struct FileVersion: Decodable, Sendable {
+        let resolution: String?
+    }
+
+    /// A catalog row with what the poster grid shows.
+    struct GridItem: Decodable, Sendable {
+        let contentId: String
+        let title: String?
+        let tmdbId: String?
+        let year: Int?
+        let addedAt: String?
+        let releaseDate: String?
+        let firstAirDate: String?
+        let posterURL: String?
+        let versions: [FileVersion]?
+        /// Episodes only.
+        let seriesId: String?
+
+        enum CodingKeys: String, CodingKey {
+            case contentId = "content_id", title, tmdbId = "tmdb_id", year, addedAt = "added_at"
+            case releaseDate = "release_date", firstAirDate = "first_air_date", posterURL = "poster_url"
+            case versions, seriesId = "series_id"
+        }
+    }
+
+    struct Collection: Decodable, Sendable {
+        let id: String
+        let title: String
+        let libraryId: String?
+        let libraryIds: [String]?
+        let itemCount: Int?
+        let posterURL: String?
+        let sourceURL: String?
+        let createdAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, title, libraryId = "library_id", libraryIds = "library_ids", itemCount = "item_count"
+            case posterURL = "poster_url", sourceURL = "source_url", createdAt = "created_at"
+        }
+
+        /// Set when Silo imported it from TMDB (tmdb://collection/<id>).
+        var tmdbCollectionId: Int? {
+            let prefix = "tmdb://collection/"
+            guard let sourceURL, sourceURL.hasPrefix(prefix) else { return nil }
+            return Int(sourceURL.dropFirst(prefix.count))
+        }
+
+        var libraries: [String] { libraryIds?.isEmpty == false ? libraryIds! : [libraryId].compactMap { $0 } }
+    }
+
     /// The slots Silo's upload endpoint accepts.
     enum ImageSlot: String, Sendable {
         case poster, backdrop, logo
@@ -182,6 +239,113 @@ final class SiloService: Sendable {
         let page: ItemsPage<CatalogItem> = try await getJSON(
             server: server, apiKey: apiKey, path: "/admin/catalog/items", query: query)
         return (page.items, page.page?.hasMore == true ? page.page?.nextCursor : nil)
+    }
+
+    // MARK: - Poster grid
+
+    private static let pageLimit = "200"
+
+    /// Every movie or series in the enabled libraries.
+    func gridItems(server: String, apiKey: String, kind: String) async throws -> [GridItem] {
+        var out: [GridItem] = []
+        var cursor: String?
+        // 500 pages covers 100,000 titles.
+        for _ in 0..<500 {
+            var query: [(String, String)] = [("type", kind), ("limit", Self.pageLimit)]
+            if let cursor { query.append(("cursor", cursor)) }
+            let page: ItemsPage<GridItem> = try await getJSON(
+                server: server, apiKey: apiKey, path: "/admin/catalog/items", query: query)
+            out += page.items
+            guard page.page?.hasMore == true, let next = page.page?.nextCursor else { break }
+            cursor = next
+        }
+        return out
+    }
+
+    func gridItem(server: String, apiKey: String, contentId: String) async throws -> GridItem? {
+        let page: ItemsPage<GridItem> = try await getJSON(
+            server: server, apiKey: apiKey, path: "/admin/catalog/items",
+            query: [("content_ids", contentId), ("limit", "1")])
+        return page.items.first { $0.contentId == contentId }
+    }
+
+    /// One page of the episodes added since a date.
+    func episodesAdded(since: Date, server: String, apiKey: String,
+                       cursor: String?) async throws -> (items: [GridItem], next: String?) {
+        var query: [(String, String)] = [
+            ("type", "episode"), ("limit", Self.pageLimit),
+            ("added_after", ISO8601DateFormatter().string(from: since))
+        ]
+        if let cursor { query.append(("cursor", cursor)) }
+        let page: ItemsPage<GridItem> = try await getJSON(
+            server: server, apiKey: apiKey, path: "/admin/catalog/items", query: query)
+        return (page.items, page.page?.hasMore == true ? page.page?.nextCursor : nil)
+    }
+
+    /// Series IDs, the one with the newest episode first.
+    func seriesByLatestEpisode(server: String, apiKey: String) async throws -> [String] {
+        let profile = try await primaryProfileId(server: server, apiKey: apiKey)
+        var out: [String] = []
+        var cursor: String?
+        for _ in 0..<250 {
+            var query: [(String, String)] = [
+                ("type", "series"), ("sort", "-latest_episode_added"), ("skip_total", "true"), ("limit", Self.pageLimit)
+            ]
+            if let cursor { query.append(("cursor", cursor)) }
+            let page: ItemsPage<CatalogItem> = try await getJSON(
+                server: server, apiKey: apiKey, path: "/catalog", query: query,
+                headers: [("X-Profile-Id", profile)])
+            out += page.items.map(\.contentId)
+            guard page.page?.hasMore == true, let next = page.page?.nextCursor else { break }
+            cursor = next
+        }
+        return out
+    }
+
+    /// The image behind a poster_url: a path on the Silo server, or a full
+    /// address when Silo keeps artwork elsewhere. The link carries its own
+    /// signature, so the API key is not sent. nil when it no longer works.
+    func image(server: String, link: String) async throws -> (data: Data, contentType: String)? {
+        var base = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: link.hasPrefix("/") ? base + link : link),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: Timeout.metadata)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.asyncData(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty else { return nil }
+        let type = (http.allHeaderFields["Content-Type"] as? String) ?? "image/jpeg"
+        guard type.lowercased().hasPrefix("image/") else { return nil }
+        return (data, type)
+    }
+
+    // MARK: - Collections
+
+    func collections(server: String, apiKey: String) async throws -> [Collection] {
+        let page: ItemsPage<Collection> = try await getJSON(
+            server: server, apiKey: apiKey, path: "/admin/collections")
+        return page.items
+    }
+
+    /// Collections of libraries that can hold movies or shows.
+    func videoCollections(server: String, apiKey: String) async throws -> [Collection] {
+        let all = try await collections(server: server, apiKey: apiKey)
+        let other = Set(((try? await libraries(server: server, apiKey: apiKey)) ?? []).filter { lib in
+            let type = lib.type?.lowercased() ?? ""
+            return ["book", "manga", "podcast", "music"].contains { type.contains($0) }
+        }.map(\.id))
+        return all.filter { c in c.libraries.isEmpty || !c.libraries.allSatisfy(other.contains) }
+    }
+
+    /// The Silo collections that are this TMDB collection: those imported from
+    /// it, else those with exactly its name (with or without " Collection").
+    /// Silo can hold one per library, so there may be several.
+    func findCollections(server: String, apiKey: String, tmdbId: Int, name: String) async throws -> [Collection] {
+        let all = try await videoCollections(server: server, apiKey: apiKey)
+        let imported = all.filter { $0.tmdbCollectionId == tmdbId }
+        if !imported.isEmpty { return imported }
+        let wanted = LibraryGridMerge.collectionName(name)
+        return all.filter { $0.tmdbCollectionId == nil && LibraryGridMerge.collectionName($0.title) == wanted }
     }
 
     // MARK: - Lookup
@@ -250,6 +414,23 @@ final class SiloService: Sendable {
     /// Uploads an image file into a movie, series or season slot.
     func uploadImage(server: String, apiKey: String, contentId: String,
                      slot: ImageSlot, filePath: String) async throws {
+        try await sendImage(
+            server: server, apiKey: apiKey, method: "POST",
+            path: "/admin/items/\(Self.pathSegment(contentId))/images/upload",
+            fields: [("type", slot.rawValue)], filePath: filePath)
+    }
+
+    /// Uploads an image file as a collection's poster or backdrop.
+    func uploadCollectionImage(server: String, apiKey: String, collectionId: String,
+                               slot: ImageSlot, filePath: String) async throws {
+        try await sendImage(
+            server: server, apiKey: apiKey, method: "PUT",
+            path: "/admin/collections/\(Self.pathSegment(collectionId))/\(slot.rawValue)",
+            fields: [], filePath: filePath)
+    }
+
+    private func sendImage(server: String, apiKey: String, method: String, path: String,
+                           fields: [(String, String)], filePath: String) async throws {
         let url = URL(fileURLWithPath: filePath)
         let data = try Data(contentsOf: url)
         guard data.count <= Self.maxImageBytes else {
@@ -259,11 +440,13 @@ final class SiloService: Sendable {
         let boundary = "Boundary-\(UUID().uuidString)"
         var body = Data()
         func line(_ s: String) { body.append(Data((s + "\r\n").utf8)) }
-        line("--\(boundary)")
-        line("Content-Disposition: form-data; name=\"type\"")
-        line("Content-Type: text/plain")
-        line("")
-        line(slot.rawValue)
+        for (name, value) in fields {
+            line("--\(boundary)")
+            line("Content-Disposition: form-data; name=\"\(name)\"")
+            line("Content-Type: text/plain")
+            line("")
+            line(value)
+        }
         line("--\(boundary)")
         let safeName = url.lastPathComponent.replacingOccurrences(of: "\"", with: "")
         line("Content-Disposition: form-data; name=\"image\"; filename=\"\(safeName)\"")
@@ -274,8 +457,7 @@ final class SiloService: Sendable {
         line("--\(boundary)--")
 
         _ = try await send(
-            server: server, apiKey: apiKey, method: "POST",
-            path: "/admin/items/\(Self.pathSegment(contentId))/images/upload",
+            server: server, apiKey: apiKey, method: method, path: path,
             body: body, contentType: "multipart/form-data; boundary=\(boundary)",
             timeout: Timeout.upload
         )

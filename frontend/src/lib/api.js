@@ -111,14 +111,15 @@ export const api = {
     request('/api/tpdb/zip/save', { method: 'POST', body: JSON.stringify(payload) }),
   tpdbZipDiscard: (zipId) => request(`/api/tpdb/zip/${zipId}`, { method: 'DELETE' }),
 
-  // Plex
+  // Plex (optional when Silo is set up)
+  plexStatus: () => request('/api/plex/status', { cache: 'no-store' }),
   plexLibraries: () => request('/api/plex/libraries'),
   plexScan: (payload) =>
     request('/api/plex/scan', { method: 'POST', body: JSON.stringify(payload) }),
   plexUpload: (tasks) =>
     request('/api/plex/upload', { method: 'POST', body: JSON.stringify({ tasks }) }),
 
-  // Silo (optional; hidden unless its server and API key are set)
+  // Silo (optional when Plex is set up; hidden unless its server and API key are set)
   siloStatus: () => request('/api/silo/status', { cache: 'no-store' }),
   siloScan: (payload) =>
     request('/api/silo/scan', { method: 'POST', body: JSON.stringify(payload) }),

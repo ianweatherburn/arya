@@ -2,8 +2,9 @@
 //  PlexLibraryGrid.swift
 //  Arya
 //
-//  The title list behind the poster grid shown while the search box is
-//  empty (modelled on Plex Unavailable Manager's Search grid).
+//  Plex's titles for the poster grid shown while the search box is empty
+//  (modelled on Plex Unavailable Manager's Search grid). Silo's come from
+//  SiloLibraryGrid.swift; LibraryGridMerge.swift joins the two.
 //
 //  - One list per type: tv (shows), movie (movies), collection.
 //  - Read from the mapped standard and 4K libraries (Settings > Libraries).
@@ -27,7 +28,8 @@ import FoundationNetworking
 
 struct LibraryGridItem: Codable, Sendable {
     /// Stable across reads: the Plex guid, or "rk:<ratingKey>" when the title
-    /// has none, or "c:<name>" for a collection.
+    /// has none, "c:<name>" for a collection, or "silo:<id>" for a title that
+    /// only Silo has.
     let id: String
     let title: String
     /// Plex's sort title, lower-cased ("the office" files under "office").
@@ -36,9 +38,10 @@ struct LibraryGridItem: Codable, Sendable {
     /// From the item's Guid list (tmdb://123); nil for unmatched titles and
     /// for collections, which Plex does not tie to TMDB.
     let tmdbId: Int?
-    /// Plex image path for the poster (/library/metadata/<key>/thumb/<ts>).
+    /// Plex image path for the poster (/library/metadata/<key>/thumb/<ts>),
+    /// or "silo:<id>?<tag>" for one from Silo.
     let thumb: String?
-    /// "HD", "4K" or both.
+    /// "HD", "4K" or both. Empty when not known (Silo shows and collections).
     let libs: [String]
     let ratingKeys: [String]
     /// When the title was added to Plex (epoch seconds), newest copy.
@@ -51,10 +54,12 @@ struct LibraryGridItem: Codable, Sendable {
     let lastEpisodeAt: Int?
     /// Shows only: position in Plex's "Last Episode Date Added" order.
     let episodeRank: Int?
+    /// Where the title is: "plex", "silo" or both.
+    let servers: [String]
 }
 
 struct LibraryGridList: Codable, Sendable {
-    static let currentSchema = 1
+    static let currentSchema = 2
     let schema: Int
     let type: String
     /// The section ids read, so a changed library mapping forces a re-read.
@@ -291,7 +296,8 @@ actor PlexLibraryGrid {
                 released: lead.released ?? group.compactMap(\.released).first,
                 childCount: group.compactMap(\.childCount).max(),
                 lastEpisodeAt: group.compactMap(\.lastEpisodeAt).max(),
-                episodeRank: group.compactMap(\.episodeRank).min()
+                episodeRank: group.compactMap(\.episodeRank).min(),
+                servers: [ScanServer.plex.rawValue]
             )
         }
     }

@@ -7,7 +7,7 @@
   import { isDefaultEnter } from '../dialogKeys.js';
 
   // target 'plex' (default), 'silo' or 'both' (Update Servers). Silo has
-  // one catalog (no 4K library), no collections and no Overlay label, so
+  // one catalog (no 4K library) and no Overlay label, so
   // those controls are Plex-only; the scan → select → upload flow is shared.
   // 'both' scans and uploads to Plex and Silo side by side: Silo's tasks are
   // tagged server: 'silo' and listed in their own group.
@@ -96,7 +96,10 @@
     phase = 'scanning';
     error = null;
     try {
-      const siloScan = () => api.siloScan({ tmdbId: item.id, title: item.title, year: item.year || '', mediaType });
+      const siloScan = () => api.siloScan({
+        tmdbId: item.id, title: item.title, year: item.year || '', mediaType,
+        collectionKind: isCollection ? collectionKind : null
+      });
       const res = isBoth
         ? await scanBoth(siloScan)
         : isSilo
@@ -441,9 +444,22 @@
         {#if isBoth}
           <p class="muted">
             This scans the asset folder on disk for this title and sends the
-            artwork to Plex and to Silo. In Plex, posters remove the “Overlay”
-            label first. Silo has no square-art slot, so square art goes to
-            Plex only, and Silo locks the artwork it receives.
+            artwork to Plex and to Silo.
+            {#if isCollection}
+              Silo collections take a poster and a backdrop; a logo and square
+              art go to Plex only. The collection must already exist on a server
+              for its artwork to be sent there.
+            {:else}
+              In Plex, posters remove the “Overlay” label first. Silo has no
+              square-art slot, so square art goes to Plex only, and Silo locks
+              the artwork it receives.
+            {/if}
+          </p>
+        {:else if isSilo && isCollection}
+          <p class="muted">
+            This scans the asset folder on disk for this collection and sends
+            its poster and backdrop to Silo. Silo collections take no logo or
+            square art. The collection must already exist in Silo.
           </p>
         {:else if isSilo}
           <p class="muted">
@@ -461,7 +477,7 @@
           </p>
         {/if}
 
-        {#if isCollection && !isSilo}
+        {#if isCollection}
           <label class="field">
             <span>Collection type</span>
             <select class="input" bind:value={collectionKind}>

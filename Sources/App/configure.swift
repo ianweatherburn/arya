@@ -16,16 +16,11 @@ public func configure(_ app: Application) async throws {
     // 2. Open the writable config.json (created with defaults on first run).
     let configStore = try ConfigStore(path: config.configPath)
 
-    // 2b. TMDB key and Plex server/token are required, from .env or from a
-    //     Settings override saved in config.json.
+    // 2b. The TMDB key is required, from .env or from a Settings override
+    //     saved in config.json. A media server is checked in 5b.
     let overrides = await configStore.overrides()
-    let requiredConnection: [(String, String?, String?)] = [
-        ("TMDB_API_KEY", overrides.tmdbAPIKey, config.tmdbAPIKey),
-        ("PLEX_SERVER", overrides.plexServer, config.plexServer),
-        ("PLEX_TOKEN", overrides.plexToken, config.plexToken),
-    ]
-    for (key, override, env) in requiredConnection where ConnectionOverrides.pick(override, env: env) == nil {
-        throw ConfigError.missingRequiredValue(key)
+    guard ConnectionOverrides.pick(overrides.tmdbAPIKey, env: config.tmdbAPIKey) != nil else {
+        throw ConfigError.missingRequiredValue("TMDB_API_KEY")
     }
 
     // 3. Verify the asset path is writable now, so a bad mount fails fast.
@@ -57,7 +52,7 @@ public func configure(_ app: Application) async throws {
     let silo = SiloService(logger: app.logger)
 
     // 5. Share everything via AppState on the application.
-    app.appState = AppState(
+    let state = AppState(
         config: config,
         configStore: configStore,
         tmdb: tmdb,
@@ -69,10 +64,17 @@ public func configure(_ app: Application) async throws {
         silo: silo,
         logger: app.logger
     )
+    app.appState = state
+
+    // 5b. Plex, Silo or both: at least one complete address and key.
+    let connection = await state.connection()
+    guard connection.plexConfigured || connection.siloConfigured else {
+        throw ConfigError.noMediaServer
+    }
 
     // Apply Settings overrides that affect running services (Enable Mediux,
     // log level) before anything else logs or calls out.
-    await app.appState?.applyRuntimeOverrides()
+    await state.applyRuntimeOverrides()
 
     // 6. Authentication is a stateless signed cookie (see Auth.swift), so no
     //    server-side session store or session middleware is needed. The cookie
@@ -115,11 +117,12 @@ public func configure(_ app: Application) async throws {
     } else {
         app.logger.info("ThePosterDB integration off (Settings > Enable ThePosterDB).")
     }
-    if let conn = await app.appState?.connection() {
-        app.logger.info(conn.siloAPIKey != nil
-            ? "Silo integration enabled (\(conn.siloServer))."
-            : "Silo integration off (needs SILO_SERVER and SILO_API_KEY, in .env or Settings).")
-    }
+    app.logger.info(connection.plexConfigured
+        ? "Plex enabled (\(connection.plexServer))."
+        : "Plex off (needs PLEX_SERVER and PLEX_TOKEN, in .env or Settings).")
+    app.logger.info(connection.siloConfigured
+        ? "Silo enabled (\(connection.siloServer))."
+        : "Silo off (needs SILO_SERVER and SILO_API_KEY, in .env or Settings).")
     app.logger.info("Log level: \(LogLevelControl.shared.level.rawValue).")
     if let policy = config.trustedNetworks {
         app.logger.notice("\(policy.summary)")

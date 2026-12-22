@@ -45,9 +45,7 @@ struct CrossAppController: RouteCollection {
             throw Abort(.badRequest, reason: "Invalid ratingKey.")
         }
         let conn = await state.connection()
-        guard !conn.plexServer.isEmpty, !conn.plexToken.isEmpty else {
-            throw Abort(.serviceUnavailable, reason: "Plex is not configured.")
-        }
+        try conn.requirePlex()
         let base = conn.plexServer.hasSuffix("/") ? String(conn.plexServer.dropLast()) : conn.plexServer
         guard let url = URL(string: "\(base)/library/metadata/\(key)?includeGuids=1&X-Plex-Token=\(conn.plexToken)") else {
             throw Abort(.badRequest)
@@ -103,6 +101,7 @@ struct CrossAppController: RouteCollection {
         let year = req.query[String.self, at: "year"]
 
         let conn = await state.connection()
+        try conn.requirePlex()
         let libs = await state.configStore.plexLibraries()
         let pair = mediaType == .tv ? (libs.shows, libs.shows4K) : (libs.movies, libs.movies4K)
         var sectionIds: [String] = []

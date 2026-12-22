@@ -2,6 +2,7 @@
 //  PlexController.swift
 //  Arya
 //
+//  GET  /api/plex/status      — { configured, server }
 //  GET  /api/plex/libraries   — list Plex libraries (drives the settings picker)
 //  POST /api/plex/scan        — resolve targets, scan assets, return task list
 //  POST /api/plex/upload      — upload the selected subset, remove Overlay label
@@ -9,12 +10,24 @@
 
 import Vapor
 
+struct PlexStatusDTO: Content {
+    let configured: Bool
+    let server: String
+}
+
 struct PlexController: RouteCollection {
     func boot(routes: RoutesBuilder) throws {
         let plex = routes.grouped("plex")
+        plex.get("status", use: status)
         plex.get("libraries", use: libraries)
         plex.post("scan", use: scan)
         plex.post("upload", use: upload)
+    }
+
+    @Sendable
+    func status(req: Request) async throws -> PlexStatusDTO {
+        let conn = await (try req.appStateOrAbort()).connection()
+        return PlexStatusDTO(configured: conn.plexConfigured, server: conn.plexServer)
     }
 
     // MARK: - Libraries
@@ -23,6 +36,7 @@ struct PlexController: RouteCollection {
     func libraries(req: Request) async throws -> [PlexLibraryDTO] {
         let state = try req.appStateOrAbort()
         let conn = await state.connection()
+        try conn.requirePlex()
         let libs = try await state.plex.fetchLibraries(
             server: conn.plexServer, token: conn.plexToken
         )
@@ -35,6 +49,8 @@ struct PlexController: RouteCollection {
     func scan(req: Request) async throws -> PlexScanResponse {
         let state = try req.appStateOrAbort()
         let body = try req.content.decode(PlexScanRequest.self)
+        let conn = await state.connection()
+        try conn.requirePlex()
 
         let (effectiveType, _) = try resolveEffectiveType(
             mediaType: body.mediaType, collectionKind: body.collectionKind
@@ -56,7 +72,6 @@ struct PlexController: RouteCollection {
             plex: state.plex, assetRoot: state.config.assetPath, logger: req.logger
         )
 
-        let conn = await state.connection()
         do {
             let outcome = try await service.scan(
                 server: conn.plexServer, token: conn.plexToken,
@@ -108,6 +123,7 @@ struct PlexController: RouteCollection {
             plex: state.plex, assetRoot: state.config.assetPath, logger: req.logger
         )
         let conn = await state.connection()
+        try conn.requirePlex()
         let outcome = await service.upload(
             server: conn.plexServer, token: conn.plexToken, tasks: candidates
         )

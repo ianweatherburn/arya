@@ -33,8 +33,9 @@ final class AppState: Sendable {
     let localThumbCache = LRUCache<String, LocalThumbnail>(capacity: 400)
 
     /// Title lists for the poster grid shown while the search box is empty,
-    /// cached next to config.json.
+    /// one per server, cached next to config.json.
     let libraryGrid: PlexLibraryGrid
+    let siloGrid: SiloLibraryGrid
 
     /// Full library scans, one runner per server.
     private let libraryScans: [ScanServer: LibraryScanRunner]
@@ -63,6 +64,7 @@ final class AppState: Sendable {
         self.silo = silo
         let configDirectory = URL(fileURLWithPath: config.configPath).deletingLastPathComponent()
         self.libraryGrid = PlexLibraryGrid(cacheDirectory: configDirectory)
+        self.siloGrid = SiloLibraryGrid(silo: silo, cacheDirectory: configDirectory)
         self.libraryScans = Dictionary(uniqueKeysWithValues: ScanServer.allCases.map {
             ($0, LibraryScanRunner(server: $0, configDirectory: configDirectory, logger: logger))
         })
@@ -80,11 +82,27 @@ struct EffectiveConnection: Sendable {
     /// nil = Silo integration off. Also nil while no Silo server is set, so
     /// a key is never sent to an address the user did not choose.
     let siloAPIKey: String?
+
+    /// A server counts as set up only with both its address and its key.
+    var plexConfigured: Bool { !plexServer.isEmpty && !plexToken.isEmpty }
+    var siloConfigured: Bool { siloAPIKey != nil }
+
+    /// For routes that only make sense with Plex.
+    func requirePlex() throws {
+        guard plexConfigured else {
+            throw Abort(.unprocessableEntity, reason:
+                "Plex is not configured (server and token in Settings > Connections).")
+        }
+    }
 }
 
 extension AppState {
     func connection() async -> EffectiveConnection {
-        let o = await configStore.overrides()
+        effectiveConnection(await configStore.overrides())
+    }
+
+    /// The connection that a set of overrides would give.
+    func effectiveConnection(_ o: ConnectionOverrides) -> EffectiveConnection {
         let siloServer = ConnectionOverrides.pick(o.siloServer, env: config.siloServer)
         return EffectiveConnection(
             tmdbAPIKey: ConnectionOverrides.pick(o.tmdbAPIKey, env: config.tmdbAPIKey) ?? "",

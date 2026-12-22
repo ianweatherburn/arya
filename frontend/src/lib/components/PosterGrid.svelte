@@ -1,9 +1,10 @@
 <script>
   // Poster grid shown while the search box is empty, modelled on Plex
   // Unavailable Manager's Search grid:
-  //   - the titles of the mapped Plex libraries for the selected type (Shows,
-  //     Movies or Collections), HD and 4K merged into one poster with badges;
-  //   - the list comes from the server's cache (re-read from Plex after the
+  //   - the titles of the mapped Plex libraries and of Silo, whichever are set
+  //     up, for the selected type (Shows, Movies or Collections). A title on
+  //     both, or in HD and 4K, is one poster with badges;
+  //   - the list comes from the server's cache (read again after the
   //     "library cache hours" setting, or with the refresh button);
   //   - posters are added 90 at a time as the page scrolls near the end;
   //   - order starts at the Settings default for the type, and the picker
@@ -98,6 +99,15 @@
   });
   const visible = $derived(sorted.slice(0, rendered));
   const multi = $derived((list?.items ?? []).some((it) => it.libs.includes('4K')));
+  // With both servers read, a title that only one of them has says which.
+  const SERVER_NAMES = { plex: 'Plex', silo: 'Silo' };
+  const readFrom = $derived((list?.servers ?? []).map((s) => SERVER_NAMES[s]).join(' and ') || 'your servers');
+  const onlyOn = (it) => ((list?.servers ?? []).length > 1 && it.servers.length === 1 ? it.servers[0] : null);
+  function label(it) {
+    const only = onlyOn(it);
+    return [it.title, it.libs.length > 1 ? `(in ${it.libs.join(' and ')})` : '', only ? `(only on ${SERVER_NAMES[only]})` : '']
+      .filter(Boolean).join(' ');
+  }
 
   // Load more when the end of the grid comes within 600px.
   $effect(() => {
@@ -127,7 +137,7 @@
   const countText = $derived.by(() => {
     if (!list) return '';
     const [one, many] = NOUNS[type];
-    const when = loading[type] ? 'updating from Plex…' : updatedAgo(list.cachedAt);
+    const when = loading[type] ? 'updating…' : updatedAgo(list.cachedAt);
     return [plural(list.items.length, one, many), when].filter(Boolean).join(' · ');
   });
 
@@ -178,7 +188,7 @@
 <section class="lib">
   <div class="grid-tools">
     <span class="count tertiary" aria-live="polite"
-      title={list?.cachedAt ? `List read from Plex ${new Date(list.cachedAt * 1000).toLocaleString()}. Use ↻ to read it again.` : ''}>
+      title={list?.cachedAt ? `List read from ${readFrom} ${new Date(list.cachedAt * 1000).toLocaleString()}. Use ↻ to read it again.` : ''}>
       {countText}
     </span>
     <span class="spacer"></span>
@@ -193,10 +203,14 @@
     </label>
     <button type="button" class="icon-btn reload" class:busy={loading[type]} disabled={loading[type]}
       onclick={() => load(type, true)}
-      title="Read the library list from Plex again" aria-label="Read the library list from Plex again">
+      title="Read the library list again" aria-label="Read the library list again">
       <Icon name="refresh" size={16} />
     </button>
   </div>
+
+  {#each list?.warnings ?? [] as w}
+    <p class="grid-warn" role="status">{w} Its titles are not shown.</p>
+  {/each}
 
   {#if errors[type] && !list}
     <div class="empty">{errors[type]}</div>
@@ -206,12 +220,12 @@
       <span class="tertiary">Loading {NOUNS[type][1]}…</span>
     </div>
   {:else if list.items.length === 0}
-    <div class="empty">No {NOUNS[type][1]} in the mapped Plex libraries.</div>
+    <div class="empty">No {NOUNS[type][1]} in your libraries.</div>
   {:else}
     <div class="poster-grid">
       {#each visible as it (it.id)}
         <button type="button" class="poster-card"
-          aria-label={`${it.title}${it.libs.length > 1 ? ` (in ${it.libs.join(' and ')})` : ''}`}
+          aria-label={label(it)}
           onpointerdown={down} onpointerup={(e) => up(e, it)} onpointercancel={() => (touch = null)}
           onclick={() => click(it)}>
           <div class="poster">
@@ -221,6 +235,9 @@
             {/if}
             {#if multi}
               <span class="badges">{#each it.libs as l (l)}<span class="badge">{l}</span>{/each}</span>
+            {/if}
+            {#if onlyOn(it)}
+              <span class="badge only {onlyOn(it)}" title={`Only on ${SERVER_NAMES[onlyOn(it)]}`}>{SERVER_NAMES[onlyOn(it)]}</span>
             {/if}
           </div>
           <span class="poster-card__title">{it.title}</span>
@@ -278,6 +295,10 @@
     font-size: 10px; font-weight: 800; letter-spacing: .04em; padding: 2px 5px; border-radius: 4px;
     background: rgba(0,0,0,.72); color: #fff;
   }
+  .badge.only { position: absolute; right: 6px; bottom: 6px; z-index: 1; }
+  .badge.only.plex { color: #e5a00d; }
+  .badge.only.silo { color: #8fa8ff; }
+  .grid-warn { font-size: 13px; color: var(--warning); margin: 0 0 14px; }
   /* Hover outline only where there is a real pointer: on iPhone a :hover
      change can eat the first tap. */
   @media (hover: hover) { .poster-card:hover .poster { outline: 2px solid var(--accent); outline-offset: 2px; } }

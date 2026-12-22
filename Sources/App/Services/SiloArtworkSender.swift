@@ -4,7 +4,7 @@
 //
 //  Sends one image into its Silo slot. Shared by Update Silo and the full
 //  library scan, so both follow the same rules: posters, backdrops and logos
-//  are uploaded; a title card is offered to Silo as a one-time link, because
+//  are uploaded (a collection takes no logo); a title card is offered to Silo as a one-time link, because
 //  Silo can only set an episode still from a URL.
 //
 
@@ -51,7 +51,13 @@ struct SiloArtworkSender: Sendable {
                 await tokens.remove(token)
                 throw error
             }
-        case .squareArt, .collectionPoster, .collectionBackdrop:
+        case .collectionPoster:
+            try await silo.uploadCollectionImage(
+                server: server, apiKey: apiKey, collectionId: contentId, slot: .poster, filePath: path)
+        case .collectionBackdrop:
+            try await silo.uploadCollectionImage(
+                server: server, apiKey: apiKey, collectionId: contentId, slot: .backdrop, filePath: path)
+        case .squareArt:
             throw SendError.noSlot(type)
         }
     }

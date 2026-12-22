@@ -42,6 +42,7 @@ curl -s -b cookies.txt "$BASE/api/plex/libraries" | jq
 | GET | `/api/images/:type/:id` | Posters/backdrops/logos for an item |
 | GET | `/api/thumb?path=&size=w342` | Proxy a TMDB thumbnail |
 | POST | `/api/download` | Download + optional flip, save under ASSET_PATH |
+| GET | `/api/plex/status` | Whether Plex is configured, and its server URL |
 | GET | `/api/plex/libraries` | List Plex libraries |
 | POST | `/api/plex/scan` | Resolve + scan assets, return upload task list |
 | POST | `/api/plex/upload` | Upload selected tasks, remove Overlay label |
@@ -74,13 +75,13 @@ curl -s -b cookies.txt "$BASE/api/plex/libraries" | jq
 | POST | `/api/tpdb/download` | Save one ThePosterDB poster under ASSET_PATH |
 | POST | `/api/tpdb/zip?name=` | Upload a ThePosterDB set ZIP (raw body, up to 1 GB) |
 | GET / POST / DELETE | `/api/tpdb/zip/:id/:index` · `/api/tpdb/zip/save` · `/api/tpdb/zip/:id` | Preview, save from, or discard an uploaded ZIP |
-| GET | `/api/library/:type[?refresh=1]` | Titles of the mapped HD + 4K libraries for the poster grid |
-| GET | `/api/library-poster?src=&w=&h=` | A Plex poster, resized by Plex |
+| GET | `/api/library/:type[?refresh=1]` | Titles for the poster grid, from the mapped Plex libraries and from Silo. `servers` lists what was read, `warnings` what could not be |
+| GET | `/api/library-poster?src=&w=&h=` | A title's poster from Plex or Silo (`src` is an item's `thumb`) |
 | GET | `/api/tmdb/:type/:id` | One TMDB title as a search result |
 | GET | `/api/crossapp/plex-item/:ratingKey` | Type, TMDB id, title and year of a Plex item (`/?plex=` links) |
 | GET | `/api/crossapp/plex-keys/:type/:tmdbId` | A title's ratingKeys in the standard and 4K libraries (Check files) |
 | GET | `/api/silo/status` | Whether Silo is configured, and its server URL |
-| POST | `/api/silo/scan` | Find the title in Silo and list the local assets to send |
+| POST | `/api/silo/scan` | Find the title or collection in Silo and list the local assets to send |
 | POST | `/api/silo/upload` | Send the selected assets to Silo |
 | GET | `/api/library-scan` · `/api/library-scan/:server` | Full library scan: both servers, or one server's progress (`plex` / `silo`) |
 | GET | `/api/library-scan/:server/libraries` · `/history?library=&status=&q=` | Libraries to choose from; titles scanned |
@@ -89,7 +90,7 @@ curl -s -b cookies.txt "$BASE/api/plex/libraries" | jq
 
 ### Setting your Plex library mappings
 
-Settings > Plex Libraries does this for you. To do it by hand, get your section IDs from
+Only needed with Plex. Settings > Plex Libraries does this for you. To do it by hand, get your section IDs from
 `/api/plex/libraries` (the `key` field is the section ID), then PUT them:
 
 ```bash

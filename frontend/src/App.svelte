@@ -42,6 +42,11 @@
   let combineUpdates = $state(false);
   let siloItem = $state(null);
   let siloEnabled = $state(false);
+  // At least one of Plex and Silo is always set up. Assumed to be Plex until
+  // the server has answered.
+  let plexEnabled = $state(true);
+  // Bumped when a server is added or removed in Settings: reloads the grid.
+  let gridKey = $state(0);
   let showSettings = $state(false);
   let showAbout = $state(false);
   // Full library scan. It runs on the server, so while the dialog is closed
@@ -66,7 +71,7 @@
   loadHistory();
   loadDefaults();
   loadSession();
-  loadSilo();
+  loadServers();
 
   $effect(() => {
     if (showScan) return;
@@ -120,8 +125,18 @@
     } catch { /* non-fatal */ }
   }
 
-  async function loadSilo() {
-    try { siloEnabled = (await api.siloStatus()).configured; } catch { siloEnabled = false; }
+  async function loadServers() {
+    const before = `${plexEnabled} ${siloEnabled}`;
+    const [plex, silo] = await Promise.allSettled([api.plexStatus(), api.siloStatus()]);
+    if (plex.status === 'fulfilled') plexEnabled = plex.value.configured;
+    siloEnabled = silo.status === 'fulfilled' && silo.value.configured;
+    return `${plexEnabled} ${siloEnabled}` !== before;
+  }
+
+  async function closeSettings() {
+    showSettings = false;
+    loadDefaults();
+    if (await loadServers()) gridKey++;
   }
 
   async function loadSession() {
@@ -149,8 +164,8 @@
   }
 
   // A poster in the grid: as if its title had been searched and picked.
-  // Movies and shows with a TMDB id show just that title. Collections (Plex
-  // does not tie them to TMDB) and unmatched titles search TMDB by name and
+  // Movies and shows with a TMDB id show just that title. Collections (rarely
+  // tied to TMDB) and unmatched titles search TMDB by name and
   // keep the exact name match if there is one.
   async function pickPoster(it, type) {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -283,7 +298,9 @@
       {#if searching}
         <div class="center"><div class="spinner"></div></div>
       {:else if !query.trim()}
-        <PosterGrid type={selectedType} defaultSorts={gridSorts} onPick={pickPoster} />
+        {#key gridKey}
+          <PosterGrid type={selectedType} defaultSorts={gridSorts} onPick={pickPoster} />
+        {/key}
       {:else if hasSearched}
         <Results
           {results}
@@ -291,10 +308,11 @@
           query={lastQuery}
           {showTmdbId}
           showFirstLocal={showFirstLocal || forceLocal}
-          {pumUrl}
+          pumUrl={plexEnabled ? pumUrl : ''}
           {mediuxEnabled}
           {tmdbEnabled}
           {tpdb}
+          {plexEnabled}
           {siloEnabled}
           {combineUpdates}
           {localRefreshKey}
@@ -397,7 +415,7 @@
   {/if}
 
   {#if showSettings}
-    <Settings onClose={() => { showSettings = false; loadDefaults(); loadSilo(); }} />
+    <Settings onClose={closeSettings} />
   {/if}
 
   {#if showScan}

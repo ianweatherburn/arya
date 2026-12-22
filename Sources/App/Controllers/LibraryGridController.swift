@@ -3,12 +3,13 @@
 //  Arya
 //
 //  The poster grid shown while the search box is empty (see
-//  PlexLibraryGrid.swift):
+//  PlexLibraryGrid.swift, SiloLibraryGrid.swift and LibraryGridMerge.swift):
 //
-//    GET /api/library/:type[?refresh=1]   titles of the mapped HD + 4K
-//                                         libraries; type = tv | movie | collection
-//    GET /api/library-poster?src=&w=&h=   a Plex poster, resized by Plex
-//                                         (the token stays on the server)
+//    GET /api/library/:type[?refresh=1]   titles of the mapped Plex
+//                                         libraries and of Silo; type = tv | movie | collection
+//    GET /api/library-poster?src=&w=&h=   a poster from Plex (resized by
+//                                         Plex) or Silo; keys and tokens
+//                                         stay on the server
 //    GET /api/tmdb/:type/:id              one TMDB title as a search result,
 //                                         for a poster tap
 //
@@ -24,6 +25,10 @@ struct LibraryGridDTO: Content {
     let fromCache: Bool
     /// The "library cache hours" setting, so the UI can say when it re-reads.
     let maxAgeHours: Int
+    /// The servers these titles were read from ("plex", "silo").
+    let servers: [String]
+    /// A configured server that could not be read; its titles are missing.
+    let warnings: [String]
     let items: [LibraryGridItem]
 }
 
@@ -44,6 +49,57 @@ struct LibraryGridController: RouteCollection {
         }
         let refresh = (req.query[String.self, at: "refresh"] ?? "") == "1"
 
+        let conn = await state.connection()
+        let maxAge = await state.configStore.preferences().libraryCacheHours
+
+        // Both servers at once. One failing still shows the other's titles.
+        async let plexRead = conn.plexConfigured
+            ? Self.attempt { try await Self.plexItems(state, conn, type: type, maxAge: maxAge, refresh: refresh) } : nil
+        async let siloRead = conn.siloConfigured
+            ? Self.attempt { try await Self.siloItems(state, conn, type: type, maxAge: maxAge, refresh: refresh) } : nil
+        let reads = [(ScanServer.plex, await plexRead), (ScanServer.silo, await siloRead)]
+
+        var lists: [ScanServer: ServerList] = [:]
+        var problems: [String] = []
+        for (server, read) in reads {
+            switch read {
+            case .success(let list): lists[server] = list
+            case .failure(let error):
+                req.logger.warning("Poster grid: \(server.displayName) (\(type)): \(error)")
+                problems.append(Self.describe(error, server))
+            case nil: break
+            }
+        }
+        guard !lists.isEmpty else {
+            throw Abort(.badGateway, reason: problems.isEmpty
+                ? "No media server is configured (Settings > Connections)." : problems.joined(separator: " "))
+        }
+        return LibraryGridDTO(
+            type: type,
+            cachedAt: lists.values.map(\.cachedAt).min() ?? 0,
+            fromCache: lists.values.allSatisfy(\.fromCache),
+            maxAgeHours: maxAge,
+            servers: ScanServer.allCases.filter { lists[$0] != nil }.map(\.rawValue),
+            warnings: problems,
+            items: LibraryGridMerge.merge(
+                plex: lists[.plex]?.items ?? [], silo: lists[.silo]?.items ?? [], isCollection: type == "collection")
+        )
+    }
+
+    // MARK: - Reading each server
+
+    private struct ServerList: Sendable {
+        let items: [LibraryGridItem]
+        let cachedAt: Double
+        let fromCache: Bool
+    }
+
+    private static func attempt(_ read: @Sendable () async throws -> ServerList) async -> Result<ServerList, Error>? {
+        do { return .success(try await read()) } catch { return .failure(error) }
+    }
+
+    private static func plexItems(_ state: AppState, _ conn: EffectiveConnection, type: String,
+                                  maxAge: Int, refresh: Bool) async throws -> ServerList {
         let libs = await state.configStore.plexLibraries()
         var sections: [PlexLibraryGrid.Section] = []
         // Collections live in the movie libraries.
@@ -52,22 +108,29 @@ struct LibraryGridController: RouteCollection {
         if !pair.1.sectionId.isEmpty, pair.1.sectionId != pair.0.sectionId {
             sections.append(.init(id: pair.1.sectionId, isUHD: true))
         }
-
-        let conn = await state.connection()
-        let prefs = await state.configStore.preferences()
-        do {
-            let result = try await state.libraryGrid.list(
-                type: type, sections: sections, server: conn.plexServer, token: conn.plexToken,
-                maxAgeHours: prefs.libraryCacheHours, refresh: refresh
-            )
-            return LibraryGridDTO(
-                type: type, cachedAt: result.list.cachedAt, fromCache: result.fromCache,
-                maxAgeHours: prefs.libraryCacheHours, items: result.list.items
-            )
-        } catch let error as LibraryGridError {
-            throw Abort(.badGateway, reason: error.description)
-        }
+        let r = try await state.libraryGrid.list(
+            type: type, sections: sections, server: conn.plexServer, token: conn.plexToken,
+            maxAgeHours: maxAge, refresh: refresh)
+        return ServerList(items: r.list.items, cachedAt: r.list.cachedAt, fromCache: r.fromCache)
     }
+
+    private static func siloItems(_ state: AppState, _ conn: EffectiveConnection, type: String,
+                                  maxAge: Int, refresh: Bool) async throws -> ServerList {
+        let r = try await state.siloGrid.list(
+            type: type, server: conn.siloServer, apiKey: conn.siloAPIKey ?? "",
+            maxAgeHours: maxAge, refresh: refresh)
+        return ServerList(items: r.list.items, cachedAt: r.list.cachedAt, fromCache: r.fromCache)
+    }
+
+    /// Never the raw error for Plex: a URLError can carry the address with
+    /// the token in it.
+    private static func describe(_ error: Error, _ server: ScanServer) -> String {
+        let text = (error as? LibraryGridError)?.description ?? (error as? SiloService.SiloError)?.description
+            ?? "Could not reach \(server.displayName)."
+        return text.hasSuffix(".") ? text : text + "."
+    }
+
+    // MARK: - Posters
 
     /// Plex resizes the poster (/photo/:/transcode). The poster path carries
     /// a timestamp that changes with the artwork, so the browser may keep it.
@@ -75,16 +138,18 @@ struct LibraryGridController: RouteCollection {
     func poster(req: Request) async throws -> Response {
         let state = try req.appStateOrAbort()
         guard let src = req.query[String.self, at: "src"],
-              src.hasPrefix("/library/"), !src.contains(".."), !src.contains("://") else {
+              !src.contains(".."), !src.contains("://") else {
+            throw Abort(.badRequest, reason: "Invalid poster path.")
+        }
+        if src.hasPrefix("silo:") { return try await siloPoster(state, src) }
+        guard src.hasPrefix("/library/") else {
             throw Abort(.badRequest, reason: "Invalid poster path.")
         }
         let w = min(max(req.query[Int.self, at: "w"] ?? 240, 40), 1000)
         let h = min(max(req.query[Int.self, at: "h"] ?? 360, 40), 1500)
 
         let conn = await state.connection()
-        guard !conn.plexServer.isEmpty, !conn.plexToken.isEmpty else {
-            throw Abort(.serviceUnavailable, reason: "Plex is not configured.")
-        }
+        try conn.requirePlex()
         let base = conn.plexServer.hasSuffix("/") ? String(conn.plexServer.dropLast()) : conn.plexServer
         let urlString = "\(base)/photo/:/transcode?width=\(w)&height=\(h)&minSize=1&upscale=1"
             + "&url=\(src.percentEncodedQueryValue)&X-Plex-Token=\(conn.plexToken)"
@@ -96,9 +161,25 @@ struct LibraryGridController: RouteCollection {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty else {
             throw Abort(.notFound)
         }
+        return Self.image(data, (http.allHeaderFields["Content-Type"] as? String) ?? "image/jpeg")
+    }
 
+    /// "silo:<id>?<tag>". Silo has sized the poster for a card already.
+    private func siloPoster(_ state: AppState, _ src: String) async throws -> Response {
+        let conn = await state.connection()
+        guard let key = conn.siloAPIKey else {
+            throw Abort(.unprocessableEntity, reason: "Silo is not configured.")
+        }
+        let id = String(src.dropFirst("silo:".count).prefix { $0 != "?" })
+        guard let image = try? await state.siloGrid.poster(id: id, server: conn.siloServer, apiKey: key) else {
+            throw Abort(.notFound)
+        }
+        return Self.image(image.data, image.contentType)
+    }
+
+    private static func image(_ data: Data, _ contentType: String) -> Response {
         var headers = HTTPHeaders()
-        headers.add(name: .contentType, value: (http.allHeaderFields["Content-Type"] as? String) ?? "image/jpeg")
+        headers.add(name: .contentType, value: contentType)
         headers.add(name: .cacheControl, value: "private, max-age=604800")
         return Response(status: .ok, headers: headers, body: .init(data: data))
     }
