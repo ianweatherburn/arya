@@ -4,6 +4,21 @@
 
 export const RELEASES = [
   {
+    version: '1.82',
+    date: 'December 2026',
+    changes: [
+      'Update Plex, Update Silo and Update Servers on a title now go straight to the images you just saved for it, already selected. With nothing new, everything is selected as before.',
+      'Images waiting to be sent are remembered when you reload the page.'
+    ]
+  },
+  {
+    version: '1.81',
+    date: 'December 2026',
+    changes: [
+      'Update your servers from the artwork galleries: after you save images from TMDB, Mediux or ThePosterDB, a bar offers to send just those to Plex, Silo or both.'
+    ]
+  },
+  {
     version: '1.80',
     date: 'December 2026',
     changes: [

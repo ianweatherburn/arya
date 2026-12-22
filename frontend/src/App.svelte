@@ -41,6 +41,9 @@
   let serversItem = $state(null);   // Update Servers: Plex and Silo together
   let combineUpdates = $state(false);
   let siloItem = $state(null);
+  // Update opened from a gallery, for the artwork just saved there.
+  let newSavesUpdate = $state(null); // { item, target }
+  const servers = $derived({ plexEnabled, siloEnabled, combineUpdates });
   let siloEnabled = $state(false);
   // At least one of Plex and Silo is always set up. Assumed to be Plex until
   // the server has answered.
@@ -358,7 +361,10 @@
       mediaType={lastSearchType}
       imageType={gallery.imageType}
       gridSize={defaultGrid}
-      onClose={() => { gallery = null; localRefreshKey++; }}
+      onClose={() => { gallery = null; newSavesUpdate = null; localRefreshKey++; }}
+      {servers}
+      covered={!!newSavesUpdate}
+      onUpdate={(target) => (newSavesUpdate = { item: gallery.item, target })}
       onGridSizeChange={(g) => (defaultGrid = g)}
     />
   {/if}
@@ -371,7 +377,10 @@
       preferredLanguages={mediuxLanguages}
       mediaType={lastSearchType}
       gridSize={defaultGrid}
-      onClose={() => { mediuxItem = null; localRefreshKey++; }}
+      onClose={() => { mediuxItem = null; newSavesUpdate = null; localRefreshKey++; }}
+      {servers}
+      covered={!!newSavesUpdate}
+      onUpdate={(target) => (newSavesUpdate = { item: mediuxItem.item, target })}
       onGridSizeChange={(g) => (defaultGrid = g)}
     />
   {/if}
@@ -383,7 +392,10 @@
       {tpdb}
       mediaType={lastSearchType}
       gridSize={defaultGrid}
-      onClose={() => { tpdbItem = null; localRefreshKey++; }}
+      onClose={() => { tpdbItem = null; newSavesUpdate = null; localRefreshKey++; }}
+      {servers}
+      covered={!!newSavesUpdate}
+      onUpdate={(target) => (newSavesUpdate = { item: tpdbItem.item, target })}
       onGridSizeChange={(g) => (defaultGrid = g)}
     />
   {/if}
@@ -411,6 +423,15 @@
       mediaType={lastSearchType}
       target="silo"
       onClose={() => { siloItem = null; }}
+    />
+  {/if}
+
+  {#if newSavesUpdate}
+    <PlexUpdateModal
+      item={newSavesUpdate.item}
+      mediaType={lastSearchType}
+      target={newSavesUpdate.target}
+      onClose={() => (newSavesUpdate = null)}
     />
   {/if}
 

@@ -5,6 +5,8 @@
   import ImageViewer from './ImageViewer.svelte';
   import { dialog } from '../stores/dialog.svelte.js';
   import { isDefaultEnter } from '../dialogKeys.js';
+  import { newSaves, samePath } from '../stores/newSaves.svelte.js';
+  import { onMount } from 'svelte';
 
   // target 'plex' (default), 'silo' or 'both' (Update Servers). Silo has
   // one catalog (no 4K library) and no Overlay label, so
@@ -17,7 +19,14 @@
   const targetName = isBoth ? 'Plex and Silo' : isSilo ? 'Silo' : 'Plex';
   const title = isBoth ? 'Update Servers' : `Update ${targetName}`;
 
-  let phase = $state('configure'); // configure | scanning | select | uploading | done
+  // When artwork was just saved for this title and not sent yet, the scan
+  // starts by itself and the list holds only that, all selected; "Show all"
+  // adds the title's other artwork, unselected. With nothing new, everything
+  // is listed and selected.
+  const serverIds = isBoth ? ['plex', 'silo'] : [target];
+  const onlyNew = newSaves.list(mediaType, item.id, serverIds).length > 0;
+
+  let phase = $state(onlyNew ? 'scanning' : 'configure'); // configure | scanning | select | uploading | done
   let uhd = $state(false);
   let collectionKind = $state('movie'); // only used when mediaType === collection
   let tasks = $state([]);
@@ -60,8 +69,10 @@
   let assetRoot = $state('');
   let scannedAt = $state(0); // cache-buster: a file may have been replaced
   let viewing = $state(null); // { items, index }
-  api.getSettings()
+  let always4K = false;
+  const settingsLoaded = api.getSettings()
     .then(async (s) => {
+      always4K = !!s.alwaysUpdate4K;
       if (!isSilo && !uhdTouched) uhd = !!s.alwaysUpdate4K;
       if (s.plexShowAssetPreview === false) return;
       assetRoot = (await api.getConnection()).assetPath.replace(/\/+$/, '') + '/';
@@ -92,36 +103,111 @@
 
   const isCollection = $derived(mediaType === 'collection');
 
-  async function runScan() {
+  // ---- Artwork just saved ------------------------------------------------
+  const serverOf = (t) => (isSilo || t.server === 'silo' ? 'silo' : 'plex');
+  const NAMES = { plex: 'Plex', silo: 'Silo' };
+  let fresh = $state([]);      // newSaves entries when the scan ran
+  let showAll = $state(false);
+  let unsent = $state([]);     // "Plex: S02E07.jpg ..." for saves with no place there
+  const freshFor = (t) => fresh.find((e) => e.waiting[serverOf(t)] && samePath(e.path, t.filePath));
+  const listed = $derived(onlyNew && !showAll ? tasks.filter(freshFor) : tasks);
+  const hiddenCount = $derived(tasks.length - listed.length);
+
+  onMount(() => {
+    // Enter is for this dialog, not for the button that opened it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (onlyNew) {
+      // The "Saved ..." notices would cover the Upload button.
+      for (const t of [...toasts.items]) if (t.kind === 'success') toasts.dismiss(t.id);
+      scanNew();
+    }
+  });
+
+  // The 4K library is looked at whenever there is one, so that it can be
+  // chosen in the list; it starts selected only with "Always update 4K".
+  async function scanNew() {
+    await settingsLoaded;
+    let has4K = false;
+    if (!isSilo) {
+      try {
+        const libs = await api.getLibraries();
+        has4K = !!(mediaType === 'tv' ? libs.shows4K : libs.movies4K)?.sectionId;
+      } catch { /* standard library only */ }
+    }
+    await runScan(has4K);
+  }
+
+  function selectNew(checked4K) {
+    const inPlex = tasks.filter((t) => serverOf(t) === 'plex' && freshFor(t));
+    const only4K = inPlex.length > 0 && inPlex.every((t) => t.isUHD);
+    return Object.fromEntries(tasks.map((t) => [t.taskId, !!freshFor(t) && (!t.isUHD || checked4K || only4K)]));
+  }
+
+  // Saves a server has no place for (an episode it lacks, a numbered copy).
+  // Said once, then no longer counted as waiting.
+  function reportUnsent(scanned) {
+    unsent = [];
+    for (const server of scanned) {
+      const none = fresh.filter((e) => e.waiting[server]
+        && !tasks.some((t) => serverOf(t) === server && samePath(e.path, t.filePath)));
+      if (!none.length) continue;
+      const names = none.map((e) => e.path.split('/').pop());
+      const more = names.length > 6 ? ` and ${names.length - 6} more` : '';
+      unsent.push(`${NAMES[server]} has no match for ${names.slice(0, 6).join(', ')}${more}.`);
+      newSaves.settle(mediaType, item.id, server, none);
+    }
+  }
+
+  // A file is done with on a server once it arrived and no copy of it failed.
+  // Also after an ordinary update, so a gallery does not offer it again.
+  function settleSent() {
+    const ok = new Map(results.map((r) => [r.taskId, r.success]));
+    for (const server of serverIds) {
+      const sent = tasks.filter((t) => serverOf(t) === server && ok.has(t.taskId));
+      const done = newSaves.list(mediaType, item.id, [server]).filter((e) => {
+        const seen = fresh.find((f) => f.slotKey === e.slotKey);
+        if (!seen || seen.seq !== e.seq) return false; // saved after the scan
+        const mine = sent.filter((t) => samePath(e.path, t.filePath));
+        return mine.length > 0 && mine.every((t) => ok.get(t.taskId));
+      });
+      newSaves.settle(mediaType, item.id, server, done);
+    }
+  }
+
+  // with4K: look in the 4K library too (default: the checkbox).
+  async function runScan(with4K = uhd) {
     phase = 'scanning';
     error = null;
+    fresh = newSaves.list(mediaType, item.id, serverIds);
+    showAll = false;
     try {
       const siloScan = () => api.siloScan({
         tmdbId: item.id, title: item.title, year: item.year || '', mediaType,
         collectionKind: isCollection ? collectionKind : null
       });
       const res = isBoth
-        ? await scanBoth(siloScan)
+        ? await scanBoth(siloScan, with4K)
         : isSilo
         ? await siloScan()
-        : await api.plexScan({
-            tmdbId: item.id,
-            title: item.title,
-            year: item.year,
-            mediaType,
-            collectionKind: isCollection ? collectionKind : null,
-            uhd,
-            ...(overrideActive ? { searchTitle: searchTitle.trim(), searchYear: searchYear.trim() } : {})
-          });
+        : await plexScanRequest(with4K);
       scannedAt = Date.now();
       tasks = res.tasks;
       assetFolder = res.assetFolder;
-      warnings = res.warnings ?? [];
+      // Notes about artwork that is not listed would only distract, and
+      // reportUnsent names new artwork that has no place on a server.
+      warnings = onlyNew ? (res.failures ?? []) : (res.warnings ?? []);
       siloTitle = res.siloTitle ?? '';
       plexMatches = res.plexMatches ?? [];
-      // Everything starts selected; sections and items can be cleared after.
-      selected = Object.fromEntries(tasks.map((t) => [t.taskId, true]));
       openSections = new Set(['hd|art', '4k|art', 'silo|art']);
+      if (onlyNew) {
+        selected = selectNew(uhdTouched ? uhd : always4K);
+        reportUnsent(res.scanned ?? serverIds);
+        // Open the seasons too, unless that makes a very long list.
+        if (listed.length <= 40) openSections = new Set(buildGroups(listed).flatMap((g) => g.sections.map((x) => x.key)));
+      } else {
+        // Everything starts selected; sections and items can be cleared after.
+        selected = Object.fromEntries(tasks.map((t) => [t.taskId, true]));
+      }
       if (tasks.length === 0) {
         toasts.info('No uploadable assets found in that folder.');
         phase = 'configure';
@@ -139,8 +225,8 @@
 
   // Update Servers: both scans at once. One server failing still leaves the
   // other's artwork to send; its error is shown as a warning.
-  async function scanBoth(siloScan) {
-    const [p, s] = await Promise.allSettled([plexScanRequest(), siloScan()]);
+  async function scanBoth(siloScan, with4K) {
+    const [p, s] = await Promise.allSettled([plexScanRequest(with4K), siloScan()]);
     if (p.status === 'rejected' && s.status === 'rejected') {
       const err = new Error(`Plex: ${p.reason.message} Silo: ${s.reason.message}`);
       err.status = p.reason.status;
@@ -159,19 +245,21 @@
       tasks: [...(plex?.tasks ?? []), ...(silo?.tasks ?? []).map((t) => ({ ...t, server: 'silo' }))],
       assetFolder: plex?.assetFolder ?? silo?.assetFolder ?? '',
       warnings: [...warn, ...(plex?.warnings ?? []), ...(silo?.warnings ?? []).map((w) => `Silo: ${w}`)],
+      failures: warn,
+      scanned: [...(plex ? ['plex'] : []), ...(silo ? ['silo'] : [])],
       siloTitle: silo?.siloTitle ?? '',
       plexMatches: plex?.plexMatches ?? []
     };
   }
 
-  function plexScanRequest() {
+  function plexScanRequest(with4K) {
     return api.plexScan({
       tmdbId: item.id,
       title: item.title,
       year: item.year,
       mediaType,
       collectionKind: isCollection ? collectionKind : null,
-      uhd,
+      uhd: with4K,
       ...(overrideActive ? { searchTitle: searchTitle.trim(), searchYear: searchYear.trim() } : {})
     });
   }
@@ -207,13 +295,13 @@
   // Select / clear every task in one group ('hd' or '4k').
   function toggleGroup(key, value) {
     const next = { ...selected };
-    for (const t of tasks) if (groupOf(t) === key) next[t.taskId] = value;
+    for (const t of listed) if (groupOf(t) === key) next[t.taskId] = value;
     selected = next;
   }
 
   // Select or clear every task in every group at once.
   function selectAll(value) {
-    selected = Object.fromEntries(tasks.map((t) => [t.taskId, value]));
+    selected = { ...selected, ...Object.fromEntries(listed.map((t) => [t.taskId, value])) };
   }
 
   function groupOf(t) {
@@ -271,7 +359,7 @@
   }
 
   const groups = $derived(
-    buildGroups(tasks).map((g) => ({
+    buildGroups(listed).map((g) => ({
       ...g,
       chosen: count(g.tasks),
       sections: g.sections.map((x) => ({ ...x, chosen: count(x.tasks) }))
@@ -370,6 +458,7 @@
       const res = isBoth ? await uploadBoth(chosen)
         : isSilo ? await api.siloUpload(chosen) : await api.plexUpload(chosen);
       results = res.results;
+      settleSent();
       // Results: Artwork open, seasons collapsed, except any with failures.
       const open = new Set();
       for (const g of resultGroups) {
@@ -526,7 +615,7 @@
 
         <div class="m-actions">
           <button class="btn" onclick={() => onClose?.()}>Cancel <kbd>Esc</kbd></button>
-          <button class="btn btn-primary" disabled={titleInvalid || yearInvalid} onclick={runScan}>
+          <button class="btn btn-primary" disabled={titleInvalid || yearInvalid} onclick={() => runScan()}>
             {overrideActive ? 'Search Plex & scan' : 'Scan assets'} <kbd>↵</kbd>
           </button>
         </div>
@@ -543,11 +632,22 @@
         {#each warnings as w}
           <div class="warn">{w}</div>
         {/each}
+        {#each unsent as u}
+          <div class="warn">{u}</div>
+        {/each}
+        {#if onlyNew && hiddenCount > 0}
+          <p class="only-new muted">
+            {listed.length ? 'Showing the artwork you just saved.' : 'Nothing you just saved can be sent.'}
+            <button type="button" class="link" onclick={() => (showAll = true)}>
+              Show all artwork for this title ({hiddenCount} more)
+            </button>
+          </p>
+        {/if}
         {#if groups.length > 1}
           <div class="global-sel">
-            <span class="tertiary">{selectedCount} of {tasks.length} selected</span>
+            <span class="tertiary">{selectedCount} of {listed.length} selected</span>
             <div class="sel-actions">
-              <button class="btn btn-ghost" disabled={selectedCount === tasks.length} onclick={() => selectAll(true)}>
+              <button class="btn btn-ghost" disabled={selectedCount === listed.length} onclick={() => selectAll(true)}>
                 {isBoth ? 'All Servers & Libraries' : 'All Libraries'}
               </button>
               <button class="btn btn-ghost" disabled={selectedCount === 0} onclick={() => selectAll(false)}>
@@ -744,6 +844,7 @@
     background: rgba(243,156,18,0.12); border: 1px solid var(--warning); color: #f5cf8f;
     padding: 6px 10px; border-radius: 6px; margin-bottom: 10px; font-size: 12px;
   }
+  .only-new { font-size: 12px; margin: 0 0 12px; }
   .groups { display: flex; flex-direction: column; gap: 14px; }
   .group-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
   .group-title { font-weight: 600; font-size: 13px; }
