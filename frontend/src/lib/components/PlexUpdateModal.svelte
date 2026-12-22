@@ -13,14 +13,18 @@
   // those controls are Plex-only; the scan → select → upload flow is shared.
   // 'both' scans and uploads to Plex and Silo side by side: Silo's tasks are
   // tagged server: 'silo' and listed in their own group.
-  // onlyNew: opened from a gallery. The scan starts by itself and the list
-  // holds just the artwork saved there and not sent yet, all selected;
-  // "Show all" adds the title's other artwork, unselected.
-  let { item, mediaType, target = 'plex', onlyNew = false, onClose } = $props();
+  let { item, mediaType, target = 'plex', onClose } = $props();
   const isSilo = target === 'silo';
   const isBoth = target === 'both';
   const targetName = isBoth ? 'Plex and Silo' : isSilo ? 'Silo' : 'Plex';
   const title = isBoth ? 'Update Servers' : `Update ${targetName}`;
+
+  // When artwork was just saved for this title and not sent yet, the scan
+  // starts by itself and the list holds only that, all selected; "Show all"
+  // adds the title's other artwork, unselected. With nothing new, everything
+  // is listed and selected.
+  const serverIds = isBoth ? ['plex', 'silo'] : [target];
+  const onlyNew = newSaves.list(mediaType, item.id, serverIds).length > 0;
 
   let phase = $state(onlyNew ? 'scanning' : 'configure'); // configure | scanning | select | uploading | done
   let uhd = $state(false);
@@ -100,7 +104,6 @@
   const isCollection = $derived(mediaType === 'collection');
 
   // ---- Artwork just saved ------------------------------------------------
-  const serverIds = isBoth ? ['plex', 'silo'] : [target];
   const serverOf = (t) => (isSilo || t.server === 'silo' ? 'silo' : 'plex');
   const NAMES = { plex: 'Plex', silo: 'Silo' };
   let fresh = $state([]);      // newSaves entries when the scan ran
@@ -190,7 +193,8 @@
       scannedAt = Date.now();
       tasks = res.tasks;
       assetFolder = res.assetFolder;
-      // Notes about artwork that is not listed would only distract.
+      // Notes about artwork that is not listed would only distract, and
+      // reportUnsent names new artwork that has no place on a server.
       warnings = onlyNew ? (res.failures ?? []) : (res.warnings ?? []);
       siloTitle = res.siloTitle ?? '';
       plexMatches = res.plexMatches ?? [];

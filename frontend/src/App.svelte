@@ -431,7 +431,6 @@
       item={newSavesUpdate.item}
       mediaType={lastSearchType}
       target={newSavesUpdate.target}
-      onlyNew
       onClose={() => (newSavesUpdate = null)}
     />
   {/if}

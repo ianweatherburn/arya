@@ -190,10 +190,11 @@ again on its next run. If Plex lists a title under another name or year, you can
 
 After you save images in a gallery, a bar at the bottom offers **Update Plex** and **Update Silo**, or **Update
 Servers** if you combined them. It lists only the images you just saved, already selected, so you can check them and
-upload.
+upload. The update buttons on the title's search result do the same. **Show all artwork** adds the title's other files,
+and with nothing new to send, everything is selected.
 
 - The 4K library is listed too, but starts unselected unless **Always update 4K library** is on.
-- Images wait in the bar until each server has them, or until you reload the page.
+- Images wait in the bar until each server has them, or until you close the browser tab.
 - Season backdrops, and films saved from a collection's set, are not included.
 
 #### Silo

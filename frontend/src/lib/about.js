@@ -4,6 +4,14 @@
 
 export const RELEASES = [
   {
+    version: '1.82',
+    date: 'December 2026',
+    changes: [
+      'Update Plex, Update Silo and Update Servers on a title now go straight to the images you just saved for it, already selected. With nothing new, everything is selected as before.',
+      'Images waiting to be sent are remembered when you reload the page.'
+    ]
+  },
+  {
     version: '1.81',
     date: 'December 2026',
     changes: [
