@@ -71,7 +71,9 @@
 
   const SECRET_FIELDS = ['tmdbApiKey', 'plexToken', 'siloApiKey'];
   // Optional secrets: "Remove" turns the feature off when .env has none.
-  const OPTIONAL_SECRETS = { siloApiKey: 'Silo' };
+  const OPTIONAL_SECRETS = { plexToken: 'Plex', siloApiKey: 'Silo' };
+  // Saved values, not what is being typed.
+  const plexReady = $derived(!!conn && !!conn.plexServer.value && conn.plexToken.source !== 'unset');
 
   $effect(() => { loadAll(); });
 
@@ -106,6 +108,7 @@
 
   async function loadPlexLibs() {
     plexError = null;
+    if (!plexReady) { plexLibs = []; return; }
     try { plexLibs = await api.plexLibraries(); } catch (e) { plexLibs = []; plexError = e.message; }
   }
 
@@ -424,7 +427,7 @@
         </section>
 
         <section>
-          <h3>Saving &amp; Plex updates</h3>
+          <h3>Saving &amp; updates</h3>
           <label class="check">
             <input type="checkbox" bind:checked={settings.overwriteExistingDownloads} />
             <span>Always overwrite existing images when saving</span>
@@ -440,7 +443,7 @@
             <span>Combine Update Plex and Update Silo</span>
           </label>
           <p class="help indent">Replaces the two buttons with one <strong>Update Servers</strong> button that updates
-            Plex and Silo together. Only when Silo is set up; collections keep Update Plex, as Silo has none.</p>
+            Plex and Silo together. Only when both are set up.</p>
         </section>
 
         <section>
@@ -517,6 +520,7 @@
           without a restart, and is stored in <code>config.json</code>. Keys and tokens are never shown in full:
           type a new one to replace it.
         </p>
+        <p class="intro">Set up <strong>Plex, Silo or both</strong>. At least one needs an address and a key.</p>
 
         <section class="card">
           <div class="card-head"><span class="source-badge plex">Plex</span></div>
@@ -524,9 +528,10 @@
             <div class="field-head">
               <label for="f-plexServer">Server URL</label>
               {@render sourceBadge('plexServer', conn.plexServer)}
-              {#if conn.plexServer.source === 'override' && !resets.plexServer && conn.plexServer.envValue}
-                <button type="button" class="link" onclick={() => useEnv('plexServer')} title={`Go back to ${conn.plexServer.envValue}`}>
-                  Use .env value
+              {#if conn.plexServer.source === 'override' && !resets.plexServer}
+                <button type="button" class="link" onclick={() => useEnv('plexServer')}
+                  title={conn.plexServer.envValue ? `Go back to ${conn.plexServer.envValue}` : 'Clear the saved address'}>
+                  {conn.plexServer.envValue ? 'Use .env value' : 'Clear'}
                 </button>
               {/if}
             </div>
@@ -534,12 +539,12 @@
               bind:value={edit.plexServer} oninput={() => onEdit('plexServer')}
               placeholder="http://192.168.1.10:32400" />
           </div>
-          {@render secretField('plexToken', 'Token (X-Plex-Token)', conn.plexToken, 'Required', null)}
+          {@render secretField('plexToken', 'Token (X-Plex-Token)', conn.plexToken, 'Not set: Plex is off', null)}
           {@render testRow('plex', testPlex, cardDirty(['plexServer', 'plexToken']))}
         </section>
 
         <section class="card">
-          <div class="card-head"><span class="source-badge silo">Silo</span><span class="optional">optional</span></div>
+          <div class="card-head"><span class="source-badge silo">Silo</span></div>
           <div class="field">
             <div class="field-head">
               <label for="f-siloServer">Server URL</label>
@@ -555,7 +560,7 @@
               bind:value={edit.siloServer} oninput={() => onEdit('siloServer')}
               placeholder="http://192.168.1.20:8090" />
           </div>
-          {@render secretField('siloApiKey', 'API key', conn.siloApiKey, 'Not set: Update Silo is hidden',
+          {@render secretField('siloApiKey', 'API key', conn.siloApiKey, 'Not set: Silo is off',
             'The key must belong to a Silo admin account: artwork changes are admin-only in Silo.')}
           {@render testRow('silo', testSilo, cardDirty(['siloServer', 'siloApiKey']))}
         </section>
@@ -583,7 +588,7 @@
           <p class="help">
             Adds a <strong>Check files</strong> button to movie and show results that opens the title in
             Plex Unavailable Manager. Leave empty to hide it. In Plex Unavailable Manager, set
-            <code>TMDB_SEARCH_URL</code> to this app's address for its <strong>Artwork</strong> button.
+            <code>ARYA_URL</code> to this app's address for its <strong>Artwork</strong> button.
           </p>
         </section>
 
@@ -652,6 +657,10 @@
         </section>
 
       {:else if tab === 'libraries'}
+        {#if !plexReady}
+          <p class="intro">Plex is not set up, so there is nothing to choose here. Silo needs no library settings:
+            Arya uses all of its libraries. To add Plex, enter its address and token under Connections.</p>
+        {:else}
         <p class="intro">Which Plex library each kind of title is updated in. The 4K slots are optional.</p>
         {#if plexError}
           <p class="warn-text">Couldn't load Plex libraries for the picker ({plexError}). You can still type section IDs.</p>
@@ -675,6 +684,7 @@
           {/each}
         </div>
         <p class="help">Asset folder is the sub-folder of the asset folder for that library, typically “shows” or “movies”.</p>
+        {/if}
 
       {:else if tab === 'advanced'}
         <section>
@@ -698,7 +708,7 @@
             <label class="field">
               <span class="label">Library list</span>
               <input class="input" type="number" min="0" max="720" bind:value={settings.libraryCacheHours} />
-              <span class="help">Hours before the poster grid reads Plex again (0 = every time)</span>
+              <span class="help">Hours before the poster grid reads your servers again (0 = every time)</span>
             </label>
           </div>
         </section>

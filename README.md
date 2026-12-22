@@ -17,8 +17,8 @@ and title cards on TMDB, Mediux and ThePosterDB, saves them to your asset folder
 
 ## What it does
 
-- **Browse your library.** Your Plex shows, movies and collections as a poster grid, with HD and 4K copies
-  merged into one poster.
+- **Browse your library.** Your shows, movies and collections from Plex, Silo or both as one poster grid. A title
+  on both servers, or in HD and 4K, is one poster.
 - **Search TMDB** for shows, movies and collections.
 - **Save artwork from three sources.** TMDB, Mediux and ThePosterDB can each be turned on or off.
 - **See what you already have.** Each title lists the artwork saved on disk, and what Mediux has that you don't.
@@ -33,10 +33,10 @@ and title cards on TMDB, Mediux and ThePosterDB, saves them to your asset folder
 
 - A server with Docker and Docker Compose. Everything is compiled inside Docker, so you don't need Swift or Node.
 - A [TMDB API key](https://www.themoviedb.org/settings/api) (v3). It is free.
-- A Plex server and its [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
-  Plex is required.
+- At least one media server:
+  - **Plex**, with its [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
+  - **[Silo](https://siloserver.org)**, with an API key from a Silo admin account.
 - A folder for your artwork that the server can write to, such as your Kometa asset folder.
-- Optional: a [Silo](https://siloserver.org) server and an API key from a Silo admin account.
 
 Mediux and ThePosterDB need no account, unless you download ThePosterDB ZIP files.
 
@@ -59,12 +59,13 @@ chmod 600 .env
 nano .env
 ```
 
-Fill in at least these values:
+Fill in at least these values. For Silo, set `SILO_SERVER` and `SILO_API_KEY` instead of the two Plex values, or
+set all four to use both:
 
 ```dotenv
 TMDB_API_KEY=your_tmdb_api_key
-PLEX_TOKEN=your_plex_token
 PLEX_SERVER=http://192.168.1.10:32400
+PLEX_TOKEN=your_plex_token
 APP_PASSWORD=a_long_password_you_choose
 ASSET_PATH_HOST=/srv/media/assets
 PUID=1000
@@ -105,8 +106,8 @@ After changing `.env`, run `docker compose up -d`. No rebuild is needed.
 | Setting | Required | What it does |
 |---|---|---|
 | `TMDB_API_KEY` | Yes * | Your TMDB v3 API key |
-| `PLEX_SERVER` | Yes * | Plex address, with scheme and port, such as `http://192.168.1.10:32400` |
-| `PLEX_TOKEN` | Yes * | Your X-Plex-Token |
+| `PLEX_SERVER` | For Plex * | Plex address, with scheme and port, such as `http://192.168.1.10:32400` |
+| `PLEX_TOKEN` | For Plex * | Your X-Plex-Token |
 | `APP_PASSWORD` | Yes | The password for signing in. There is no username. |
 | `ASSET_PATH_HOST` | Yes | The folder on the server where artwork is saved |
 | `CONFIG_PATH_HOST` | No | Where the app keeps its settings. Default `./config` |
@@ -114,18 +115,21 @@ After changing `.env`, run `docker compose up -d`. No rebuild is needed.
 | `PUID` / `PGID` | No | The user and group the app runs as. Default `1000` / `1000` |
 | `LOG_LEVEL` | No * | `trace`, `debug`, `info`, `notice`, `warning` or `error`. Default `info` |
 | `SILO_SERVER` | For Silo * | Silo address, such as `http://192.168.1.20:8090` |
-| `SILO_API_KEY` | For Silo * | API key of a Silo admin account. Silo features need both values. |
+| `SILO_API_KEY` | For Silo * | API key of a Silo admin account |
 | `SILO_CALLBACK_URL` | No | The address Silo uses to reach this app. See [Silo](#silo). |
 | `TRUSTED_NETWORKS` | No | Your LAN subnet, to skip the password at home. See [Security](#security). |
 | `TRUSTED_NETWORKS_EXCLUDE` | No | Addresses in that subnet that must still sign in |
 | `TRUSTED_HOSTNAMES` | No | Host names you use in the browser, such as `mediaserver.local` |
 
+At least one server is required, and each needs both its values. To stop using a server set in `.env`, empty its
+values there.
+
 \* Can also be changed in the app under **Settings**. A value saved there replaces the `.env` value.
 
 ## First run
 
-1. Open **Settings > Connections** and press **Test connection** for Plex and TMDB, and for Silo if you use it.
-2. Open **Settings > Plex Libraries** and choose the Plex library for Shows and Movies. The 4K rows are optional.
+1. Open **Settings > Connections** and press **Test connection** for TMDB and for each server you use.
+2. If you use Plex, open **Settings > Plex Libraries** and choose the Plex library for Shows and Movies. The 4K rows are optional.
    Set the asset folder for each, normally `shows` and `movies`.
 3. Press **Save**. Your library appears as a poster grid when the search box is empty.
 
@@ -137,6 +141,13 @@ Tap a poster in the grid, or search. **Return** searches shows, **Shift+Return**
 collections. **/** clears the search box and puts the cursor in it.
 
 ![Search results with the artwork saved on disk](docs/images/search.webp)
+
+With both servers set up, the grid joins their titles:
+
+- A title on both is one poster, the one from Plex. A small badge marks titles that only Plex or only Silo has.
+- Titles match by TMDB ID, or by exact title and year if one has no ID. Collections match by name.
+- If one server can't be reached, the other's titles are still shown.
+- Silo doesn't list season counts or a show's resolution, so those are missing for shows that only Silo has.
 
 Each result has a row of buttons for every artwork source, and buttons to update your servers. The folder icon
 shows the artwork already saved for that title. Tap an image to view it full screen, or use **Select** to
@@ -177,7 +188,9 @@ again on its next run. If Plex lists a title under another name or year, you can
 #### Silo
 
 - Silo locks the artwork it receives, so a metadata refresh won't replace it.
-- Square art and collections are not sent, because Silo has no place for them.
+- Square art is not sent, because Silo has no place for it.
+- Collections take a poster and a backdrop only. The collection must already exist in Silo, imported from the same
+  TMDB collection or with the same name. A full library scan of Silo leaves collections out.
 - Silo downloads title cards from this app. If that fails, set `SILO_CALLBACK_URL` to an address Silo can reach,
   such as `http://192.168.1.10:8080`.
 
@@ -217,26 +230,26 @@ Open Settings with the gear icon. **Save** applies the changes on every tab.
 
 <img src="docs/images/settings-connections.webp" alt="Settings, Connections tab" width="620">
 
-- **Plex, Silo and TMDB:** addresses and keys. Each field shows whether its value comes from `.env` or was set
+- **Plex, Silo and TMDB:** addresses and keys. Set up Plex, Silo or both; the last one can't be removed. Each field shows whether its value comes from `.env` or was set
   here. Saved keys are never shown in full.
 - **Test connection** checks the saved values, so save first.
 - **Artwork sources:** turn TMDB, Mediux and ThePosterDB on or off. At least one must stay on. Turning TMDB off
   hides its artwork only, because search still uses it.
 - **Mediux languages:** sets in your preferred languages are listed first.
 - **Plex Unavailable Manager:** the address of that companion app, if you use it. It adds a **Check files** button
-  to results.
+  to results. It needs Plex.
 
 ### Plex Libraries
 
 <img src="docs/images/settings-plex-libraries.webp" alt="Settings, Plex Libraries tab" width="620">
 
-Matches each kind of title to a Plex library and to a folder inside your asset folder.
+Matches each kind of title to a Plex library and to a folder inside your asset folder. Silo needs no library settings.
 
 ### Advanced
 
 <img src="docs/images/settings-advanced.webp" alt="Settings, Advanced tab" width="620">
 
-Cache sizes, how often the poster grid reads Plex again, and the log level.
+Cache sizes, how often the poster grid reads your servers again, and the log level.
 
 ### About
 
@@ -270,7 +283,7 @@ assets/
 - `Season00` holds specials.
 - TMDB backdrops are saved as `background`, and TMDB images can be `.png` or `.jpg`. Both names and types work.
 - If two files fit the same place, such as `poster.png` and `poster.jpg`, the newest one is used.
-- Collection folders use the collection's name only. A collection must already exist in Plex before it can be updated.
+- Collection folders use the collection's name only. A collection must already exist on the server before it can be updated.
 - Season backdrops are saved for Kometa, but are not sent to Plex or Silo.
 
 ## Security
@@ -319,7 +332,8 @@ To see the logs, run `docker compose logs -f`. To stop the app, run `docker comp
 | "not writable" in the logs | Set `PUID` and `PGID` to the owner of the asset folder |
 | "Too many attempts" when signing in | Wait 15 minutes, or run `docker compose restart` |
 | The password is still asked for at home | Open the app by IP address, or add its name to `TRUSTED_HOSTNAMES` |
-| Update Silo is missing | Set both the Silo address and the API key. It isn't shown for collections. |
+| "No media server is set up" in the logs | Set both values for Plex or for Silo in `.env`, then run `docker compose up -d` |
+| Update Plex or Update Silo is missing | Set both the address and the token or key for that server |
 | A title isn't found in Plex | In Update Plex, search with a different title or year |
 | Plex shows no change after an update | If Plex has two copies of the title, empty the library's trash and update again |
 

@@ -24,10 +24,10 @@ services:
     environment:
       # --- Secrets (from .env) ---
       TMDB_API_KEY: "${TMDB_API_KEY}"
-      PLEX_TOKEN: "${PLEX_TOKEN}"
-      PLEX_SERVER: "${PLEX_SERVER}"
       APP_PASSWORD: "${APP_PASSWORD}"
-      # --- Optional: Silo artwork updates (see .env.example) ---
+      # --- Media servers: Plex, Silo or both (see .env.example) ---
+      PLEX_TOKEN: "${PLEX_TOKEN:-}"
+      PLEX_SERVER: "${PLEX_SERVER:-}"
       SILO_API_KEY: "${SILO_API_KEY:-}"
       SILO_SERVER: "${SILO_SERVER:-}"
       SILO_CALLBACK_URL: "${SILO_CALLBACK_URL:-}"

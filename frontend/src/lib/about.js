@@ -4,6 +4,16 @@
 
 export const RELEASES = [
   {
+    version: '1.80',
+    date: 'December 2026',
+    changes: [
+      'Plex is no longer required: use Arya with Plex, Silo or both. At least one must be set up.',
+      'The library poster grid shows titles from both servers. A title on both is one poster, and a badge marks titles that only one server has.',
+      'Silo collections: they appear in the grid, and Update Silo sends their poster and backdrop.',
+      'If one server cannot be reached, the grid still shows the titles of the other.'
+    ]
+  },
+  {
     version: '1.79',
     date: 'December 2026',
     changes: [

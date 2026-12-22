@@ -256,7 +256,7 @@ struct LibraryScanController: RouteCollection {
     }
 
     private static func isConfigured(_ server: ScanServer, _ conn: EffectiveConnection) -> Bool {
-        server == .plex ? !conn.plexServer.isEmpty && !conn.plexToken.isEmpty : conn.siloAPIKey != nil
+        server == .plex ? conn.plexConfigured : conn.siloConfigured
     }
 
     private func target(_ req: Request, state: AppState, server: ScanServer) async throws

@@ -102,15 +102,24 @@ struct ConnectionSettingsController: RouteCollection {
         o.tmdbAPIKey = try Self.apply(body.tmdbApiKey, to: o.tmdbAPIKey, env: env.tmdbAPIKey,
                                       name: "TMDB API key", required: true, validate: Self.validateSecret)
         o.plexServer = try Self.apply(body.plexServer, to: o.plexServer, env: env.plexServer,
-                                      name: "Plex server", required: true, validate: Self.validatePlexServer)
+                                      name: "Plex server", required: false, validate: Self.validatePlexServer)
         o.plexToken = try Self.apply(body.plexToken, to: o.plexToken, env: env.plexToken,
-                                     name: "Plex token", required: true, validate: Self.validateSecret)
+                                     name: "Plex token", required: false, validate: Self.validateSecret)
         o.siloServer = try Self.apply(body.siloServer, to: o.siloServer, env: env.siloServer,
                                       name: "Silo server", required: false, validate: Self.validateSiloServer)
         o.siloAPIKey = try Self.apply(body.siloApiKey, to: o.siloAPIKey, env: env.siloAPIKey,
                                       name: "Silo API key", required: false, validate: Self.validateSecret)
         o.logLevel = try Self.apply(body.logLevel, to: o.logLevel, env: env.logLevel,
                                     name: "Log level", required: false, validate: Self.validateLogLevel)
+
+        // Only checked when a server changes, so an unrelated save still works.
+        if [body.plexServer, body.plexToken, body.siloServer, body.siloApiKey].contains(where: { $0 != nil }) {
+            let next = state.effectiveConnection(o)
+            guard next.plexConfigured || next.siloConfigured else {
+                throw Abort(.badRequest, reason:
+                    "Arya needs at least one media server: keep an address and key for Plex or for Silo.")
+            }
+        }
 
         try await state.configStore.updateOverrides(o)
         await state.applyRuntimeOverrides()
@@ -149,7 +158,7 @@ struct ConnectionSettingsController: RouteCollection {
         guard let raw = change.set else { return current }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            // Clearing an optional value (Silo key, log level) here means
+            // Clearing an optional value (a server, log level) here means
             // "use .env"; a required one cannot be blanked.
             if required { throw Abort(.badRequest, reason: "\(name) cannot be empty.") }
             return nil

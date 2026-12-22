@@ -14,8 +14,9 @@
 //
 //  Secrets live here (and only here):
 //    - TMDB_API_KEY   : TMDB v3 API key
-//    - PLEX_TOKEN     : X-Plex-Token
+//    - PLEX_TOKEN     : X-Plex-Token (optional with Silo)
 //    - PLEX_SERVER    : Plex endpoint, e.g. http://192.168.1.10:32400
+//                       (optional with Silo)
 //    - APP_PASSWORD   : single shared password for the login screen
 //
 //  Container-level settings:
@@ -28,7 +29,7 @@
 //  Mediux (see MediuxService.swift) needs no configuration here: its public
 //  API takes no token. It is switched on and off in Settings.
 //
-//  Optional Silo integration (see SiloService.swift):
+//  Silo (see SiloService.swift). At least one of Plex and Silo must be set up:
 //    - SILO_API_KEY             : Silo API key of an admin account (unset = off)
 //    - SILO_SERVER              : Silo endpoint, e.g. http://192.168.1.20:8090 (unset = off)
 //    - SILO_CALLBACK_URL        : how Silo reaches this app to fetch title cards
@@ -108,6 +109,7 @@ struct AppConfig: Sendable {
 
 enum ConfigError: Error, CustomStringConvertible {
     case missingRequiredValue(String)
+    case noMediaServer
 
     var description: String {
         switch self {
@@ -116,6 +118,12 @@ enum ConfigError: Error, CustomStringConvertible {
             Required environment variable '\(key)' is missing or empty. \
             Set it in your .env file (see .env.example) and recreate the container. \
             (A value saved earlier in Settings > Connections also counts.)
+            """
+        case .noMediaServer:
+            return """
+            No media server is set up. Set PLEX_SERVER and PLEX_TOKEN, or SILO_SERVER and \
+            SILO_API_KEY, or all four, in your .env file (see .env.example) and recreate the \
+            container. (Values saved earlier in Settings > Connections also count.)
             """
         }
     }
