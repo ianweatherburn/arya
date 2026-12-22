@@ -1,0 +1,781 @@
+<script>
+  import { api } from '../api.js';
+  import { toasts } from '../stores/toast.svelte.js';
+  import Icon from './Icon.svelte';
+  import ImageViewer from './ImageViewer.svelte';
+  import { dialog } from '../stores/dialog.svelte.js';
+  import { isDefaultEnter } from '../dialogKeys.js';
+
+  // target 'plex' (default), 'silo' or 'both' (Update Servers). Silo has
+  // one catalog (no 4K library), no collections and no Overlay label, so
+  // those controls are Plex-only; the scan → select → upload flow is shared.
+  // 'both' scans and uploads to Plex and Silo side by side: Silo's tasks are
+  // tagged server: 'silo' and listed in their own group.
+  let { item, mediaType, target = 'plex', onClose } = $props();
+  const isSilo = target === 'silo';
+  const isBoth = target === 'both';
+  const targetName = isBoth ? 'Plex and Silo' : isSilo ? 'Silo' : 'Plex';
+  const title = isBoth ? 'Update Servers' : `Update ${targetName}`;
+
+  let phase = $state('configure'); // configure | scanning | select | uploading | done
+  let uhd = $state(false);
+  let collectionKind = $state('movie'); // only used when mediaType === collection
+  let tasks = $state([]);
+  let selected = $state({}); // taskId -> bool
+  let assetFolder = $state('');
+  let warnings = $state([]);
+  let siloTitle = $state(''); // Silo's name for the matched item
+  let plexMatches = $state([]); // matched Plex items, e.g. "Catching Dust (2023)"
+
+  // "Search Plex as": a title / year used only for the Plex lookup, for when
+  // Plex's metadata disagrees with TMDB (e.g. 2023 vs 2024). The asset
+  // folder is still found from the TMDB title and year. Offered after a
+  // not-found scan, or on request. Not kept beyond this dialog.
+  let showOverride = $state(false);
+  let searchTitle = $state('');
+  let searchYear = $state('');
+  const tmdbYear = $derived(String(item.year ?? ''));
+  const canOverride = $derived(!isSilo && mediaType !== 'collection');
+
+  function openOverride() {
+    if (!showOverride) { searchTitle = item.title; searchYear = tmdbYear; }
+    showOverride = true;
+  }
+  function resetOverride() { searchTitle = item.title; searchYear = tmdbYear; }
+
+  const overrideActive = $derived(
+    showOverride && (searchTitle.trim() !== item.title || searchYear.trim() !== tmdbYear)
+  );
+  const yearInvalid = $derived(showOverride && searchYear.trim() !== '' && !/^\d{4}$/.test(searchYear.trim()));
+  const titleInvalid = $derived(showOverride && searchTitle.trim() === '');
+
+  // "Also update the 4K library" starts from the "Always update 4K library"
+  // setting; the user can still untick it for this update.
+  // A late settings response never overrides a box the user already changed.
+  let uhdTouched = false;
+  // "Show artwork previews before updating media servers": a thumbnail beside
+  // each image in the list; tap it to view the image full screen. Task paths
+  // are absolute, the image routes take paths relative to the asset folder.
+  let previews = $state(false);
+  let assetRoot = $state('');
+  let scannedAt = $state(0); // cache-buster: a file may have been replaced
+  let viewing = $state(null); // { items, index }
+  api.getSettings()
+    .then(async (s) => {
+      if (!isSilo && !uhdTouched) uhd = !!s.alwaysUpdate4K;
+      if (s.plexShowAssetPreview === false) return;
+      assetRoot = (await api.getConnection()).assetPath.replace(/\/+$/, '') + '/';
+      previews = true;
+    })
+    .catch(() => {});
+
+  function shapeOf(t) {
+    if (/poster/i.test(t.type)) return 'poster';
+    if (t.type === 'Logo') return 'logo';
+    return t.type === 'Square Art' ? 'square' : 'wide';
+  }
+  function fileOf(t) {
+    if (!t.filePath.startsWith(assetRoot)) return null;
+    return { path: t.filePath.slice(assetRoot.length), name: t.filePath.split('/').pop(), size: 0, modified: scannedAt };
+  }
+  // The viewer moves through the images of the section it was opened from.
+  function openPreview(sectionTasks, t) {
+    const list = sectionTasks.filter(fileOf);
+    viewing = {
+      index: list.indexOf(t),
+      items: list.map((x) => ({ file: fileOf(x), shape: shapeOf(x), caption: shortName(x) }))
+    };
+  }
+
+  let results = $state([]);
+  let error = $state(null);
+
+  const isCollection = $derived(mediaType === 'collection');
+
+  async function runScan() {
+    phase = 'scanning';
+    error = null;
+    try {
+      const siloScan = () => api.siloScan({ tmdbId: item.id, title: item.title, year: item.year || '', mediaType });
+      const res = isBoth
+        ? await scanBoth(siloScan)
+        : isSilo
+        ? await siloScan()
+        : await api.plexScan({
+            tmdbId: item.id,
+            title: item.title,
+            year: item.year,
+            mediaType,
+            collectionKind: isCollection ? collectionKind : null,
+            uhd,
+            ...(overrideActive ? { searchTitle: searchTitle.trim(), searchYear: searchYear.trim() } : {})
+          });
+      scannedAt = Date.now();
+      tasks = res.tasks;
+      assetFolder = res.assetFolder;
+      warnings = res.warnings ?? [];
+      siloTitle = res.siloTitle ?? '';
+      plexMatches = res.plexMatches ?? [];
+      // Everything starts selected; sections and items can be cleared after.
+      selected = Object.fromEntries(tasks.map((t) => [t.taskId, true]));
+      openSections = new Set(['hd|art', '4k|art', 'silo|art']);
+      if (tasks.length === 0) {
+        toasts.info('No uploadable assets found in that folder.');
+        phase = 'configure';
+      } else {
+        phase = 'select';
+      }
+    } catch (e) {
+      error = e.message;
+      phase = 'configure';
+      // Title / year mismatch with Plex: offer to search with other values.
+      if (canOverride && e.status === 422 && /^Not found in Plex/.test(e.plexMessage ?? e.message ?? '')) openOverride();
+    }
+  }
+
+
+  // Update Servers: both scans at once. One server failing still leaves the
+  // other's artwork to send; its error is shown as a warning.
+  async function scanBoth(siloScan) {
+    const [p, s] = await Promise.allSettled([plexScanRequest(), siloScan()]);
+    if (p.status === 'rejected' && s.status === 'rejected') {
+      const err = new Error(`Plex: ${p.reason.message} Silo: ${s.reason.message}`);
+      err.status = p.reason.status;
+      err.plexMessage = p.reason.message;
+      throw err;
+    }
+    const plex = p.status === 'fulfilled' ? p.value : null;
+    const silo = s.status === 'fulfilled' ? s.value : null;
+    const warn = [];
+    if (!plex) {
+      warn.push(`Plex: ${p.reason.message}`);
+      if (canOverride && p.reason.status === 422 && /^Not found in Plex/.test(p.reason.message ?? '')) openOverride();
+    }
+    if (!silo) warn.push(`Silo: ${s.reason.message}`);
+    return {
+      tasks: [...(plex?.tasks ?? []), ...(silo?.tasks ?? []).map((t) => ({ ...t, server: 'silo' }))],
+      assetFolder: plex?.assetFolder ?? silo?.assetFolder ?? '',
+      warnings: [...warn, ...(plex?.warnings ?? []), ...(silo?.warnings ?? []).map((w) => `Silo: ${w}`)],
+      siloTitle: silo?.siloTitle ?? '',
+      plexMatches: plex?.plexMatches ?? []
+    };
+  }
+
+  function plexScanRequest() {
+    return api.plexScan({
+      tmdbId: item.id,
+      title: item.title,
+      year: item.year,
+      mediaType,
+      collectionKind: isCollection ? collectionKind : null,
+      uhd,
+      ...(overrideActive ? { searchTitle: searchTitle.trim(), searchYear: searchYear.trim() } : {})
+    });
+  }
+
+  // Enter presses the default button for the current step, Escape the
+  // secondary one: Cancel, Back (asset list) or Done. While scanning or
+  // uploading Escape still closes, as before; Enter does nothing.
+  function onWindowKeydown(e) {
+    if (dialog.open || viewing) return; // a prompt or the image viewer owns the keyboard
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (phase === 'select') phase = 'configure';
+      else onClose?.();
+      return;
+    }
+    if (!isDefaultEnter(e)) return;
+    if (phase === 'configure') {
+      e.preventDefault();
+      if (!titleInvalid && !yearInvalid) runScan();
+    } else if (phase === 'select') {
+      e.preventDefault();
+      if (selectedCount > 0) runUpload();
+    } else if (phase === 'done') {
+      e.preventDefault();
+      onClose?.();
+    }
+  }
+
+  function toggle(taskId) {
+    selected = { ...selected, [taskId]: !selected[taskId] };
+  }
+
+  // Select / clear every task in one group ('hd' or '4k').
+  function toggleGroup(key, value) {
+    const next = { ...selected };
+    for (const t of tasks) if (groupOf(t) === key) next[t.taskId] = value;
+    selected = next;
+  }
+
+  // Select or clear every task in every group at once.
+  function selectAll(value) {
+    selected = Object.fromEntries(tasks.map((t) => [t.taskId, value]));
+  }
+
+  function groupOf(t) {
+    if (t.server === 'silo') return 'silo';
+    return t.isUHD ? '4k' : 'hd';
+  }
+
+  // Season number of an episode title card ("S06E03"), else null. Read from
+  // the display name, falling back to the file name (S06E03.jpg).
+  function seasonOf(t) {
+    if (t.type !== 'Episode Title Card') return null;
+    const m = /S(\d+)E\d+/i.exec(t.displayName) ?? /S(\d+)E\d+/i.exec(t.filePath.split('/').pop() ?? '');
+    return m ? Number(m[1]) : -1; // -1: a title card whose season can't be read
+  }
+
+  function count(list) {
+    return list.filter((t) => selected[t.taskId]).length;
+  }
+
+  // HD and 4K tasks in separate lists, so 4K items are not buried below a
+  // long run of HD title cards. Empty groups are not shown. Inside each
+  // library: one Artwork section (poster, backdrop, logo, square art and
+  // season posters), then one section per season of title cards. Used for
+  // both the asset list and the upload results.
+  function buildGroups(all) {
+    return [
+      { key: 'hd', label: isSilo ? 'Silo' : isBoth ? 'Plex HD library' : 'HD library' },
+      { key: '4k', label: isBoth ? 'Plex 4K library' : '4K library' },
+      { key: 'silo', label: 'Silo' }
+    ]
+      .map((g) => {
+        const list = all.filter((t) => groupOf(t) === g.key);
+        const art = list.filter((t) => seasonOf(t) === null);
+        const bySeason = new Map();
+        for (const t of list) {
+          const sn = seasonOf(t);
+          if (sn === null) continue;
+          if (!bySeason.has(sn)) bySeason.set(sn, []);
+          bySeason.get(sn).push(t);
+        }
+        const sections = [];
+        if (art.length) {
+          sections.push({ key: `${g.key}|art`, label: mediaType === 'collection' ? 'Collection artwork' : 'Artwork', tasks: art });
+        }
+        for (const [sn, ts] of [...bySeason.entries()].sort((a, b) => a[0] - b[0])) {
+          sections.push({
+            key: `${g.key}|s${sn}`, season: sn,
+            label: sn === -1 ? 'Other title cards' : sn === 0 ? 'Specials' : `Season ${sn}`,
+            tasks: ts
+          });
+        }
+        return { ...g, tasks: list, sections };
+      })
+      .filter((g) => g.tasks.length > 0);
+  }
+
+  const groups = $derived(
+    buildGroups(tasks).map((g) => ({
+      ...g,
+      chosen: count(g.tasks),
+      sections: g.sections.map((x) => ({ ...x, chosen: count(x.tasks) }))
+    }))
+  );
+
+  // Upload results, grouped like the asset list. Each entry is the task
+  // with its result merged in (success, error, displayName from the server).
+  const resultGroups = $derived.by(() => {
+    const byId = new Map(results.map((r) => [r.taskId, r]));
+    const done = tasks.filter((t) => byId.has(t.taskId)).map((t) => ({ ...t, ...byId.get(t.taskId) }));
+    const fails = (list) => list.filter((t) => !t.success).length;
+    return buildGroups(done).map((g) => ({
+      ...g,
+      failed: fails(g.tasks),
+      sections: g.sections.map((x) => ({ ...x, failed: fails(x.tasks) }))
+    }));
+  });
+  const resultOk = $derived(results.filter((r) => r.success).length);
+  const resultFailed = $derived(results.length - resultOk);
+
+  // Sections that are expanded. Artwork starts open; seasons start closed
+  // and are selected from their header checkbox without opening them.
+  let openSections = $state(new Set());
+
+  function toggleOpen(key) {
+    const next = new Set(openSections);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    openSections = next;
+  }
+
+  // Header checkbox: select the whole section, or clear it if it is all
+  // selected already.
+  function toggleSection(section) {
+    const value = section.chosen < section.tasks.length;
+    const next = { ...selected };
+    for (const t of section.tasks) next[t.taskId] = value;
+    selected = next;
+  }
+
+  // Sets the native indeterminate state, which has no HTML attribute.
+  function indeterminate(node, value) {
+    node.indeterminate = value;
+    return { update(v) { node.indeterminate = v; } };
+  }
+
+  // ---- Resizable dialog -------------------------------------------------
+  // In the asset list and results steps the dialog is wider, its height
+  // fits the content (up to nearly the full window, then the list scrolls),
+  // and it can be resized from its bottom-right corner. A hand-set width is
+  // remembered (per browser); height is not, so each step fits its content
+  // again. The shorter first step is not resizable.
+  const SIZE_KEY = 'plexUpdateModalWidth';
+  let modalEl = $state(null);
+  const tall = $derived(phase === 'select' || phase === 'uploading' || phase === 'done');
+
+  $effect(() => {
+    if (!modalEl) return;
+    // Each step starts at its natural height; a hand-dragged height from
+    // the previous step would otherwise stick.
+    modalEl.style.height = '';
+    if (tall) {
+      let w = null;
+      try { w = localStorage.getItem(SIZE_KEY); } catch {}
+      modalEl.style.width = w ?? '';
+    } else {
+      modalEl.style.width = '';
+    }
+  });
+
+  $effect(() => {
+    if (!modalEl || !tall || typeof ResizeObserver === 'undefined') return;
+    // The browser writes width inline only once the user drags the resize
+    // handle (or a saved width was applied), so only that is stored.
+    const ro = new ResizeObserver(() => {
+      const w = modalEl.style.width;
+      if (w) { try { localStorage.setItem(SIZE_KEY, w); } catch {} }
+    });
+    ro.observe(modalEl);
+    return () => ro.disconnect();
+  });
+
+  // The (4K) suffix is redundant inside the 4K list.
+  function shortName(t) {
+    return t.isUHD ? t.displayName.replace(/ \(4K\)$/, '') : t.displayName;
+  }
+
+  const selectedCount = $derived(Object.values(selected).filter(Boolean).length);
+
+  async function runUpload() {
+    const chosen = tasks.filter((t) => selected[t.taskId]);
+    if (chosen.length === 0) return;
+    phase = 'uploading';
+    error = null;
+    try {
+      const res = isBoth ? await uploadBoth(chosen)
+        : isSilo ? await api.siloUpload(chosen) : await api.plexUpload(chosen);
+      results = res.results;
+      // Results: Artwork open, seasons collapsed, except any with failures.
+      const open = new Set();
+      for (const g of resultGroups) {
+        for (const x of g.sections) if (x.season === undefined || x.failed > 0) open.add(x.key);
+      }
+      openSections = open;
+      phase = 'done';
+      if (isBoth) {
+        const parts = res.perServer.map((s) => `${s.name}: ${s.completed} uploaded${s.failed ? `, ${s.failed} failed` : ''}`);
+        const msg = parts.join(' · ') + (res.overlayRemoved ? ' · Overlay label removed' : '');
+        if (res.failed === 0) toasts.success(msg); else toasts.error(msg);
+      } else if (res.failed === 0) {
+        toasts.success(`Uploaded ${res.completed} asset${res.completed === 1 ? '' : 's'} to ${targetName}${res.overlayRemoved ? ', Overlay label removed' : ''}.`);
+      } else {
+        toasts.error(`${res.completed} uploaded, ${res.failed} failed.`);
+      }
+    } catch (e) {
+      error = e.message;
+      phase = 'select';
+    }
+  }
+
+  // Update Servers: Plex and Silo uploads run side by side (they are
+  // different machines). A server whose whole request fails marks all its
+  // images failed with that error; the other server's results still count.
+  async function uploadBoth(chosen) {
+    const plexTasks = chosen.filter((t) => t.server !== 'silo');
+    const siloTasks = chosen.filter((t) => t.server === 'silo').map(({ server, ...t }) => t);
+    const run = async (name, list, call) => {
+      if (!list.length) return null;
+      try {
+        return { name, ...(await call(list)) };
+      } catch (e) {
+        return {
+          name, completed: 0, failed: list.length,
+          results: list.map((t) => ({ taskId: t.taskId, displayName: t.displayName, success: false, error: e.message }))
+        };
+      }
+    };
+    const perServer = (await Promise.all([
+      run('Plex', plexTasks, api.plexUpload),
+      run('Silo', siloTasks, api.siloUpload)
+    ])).filter(Boolean);
+    return {
+      perServer,
+      results: perServer.flatMap((s) => s.results),
+      completed: perServer.reduce((n, s) => n + s.completed, 0),
+      failed: perServer.reduce((n, s) => n + s.failed, 0),
+      overlayRemoved: perServer.some((s) => s.overlayRemoved)
+    };
+  }
+</script>
+
+<svelte:window onkeydown={onWindowKeydown} />
+
+<div class="backdrop" role="presentation" onclick={(e) => { if (e.target.classList.contains('backdrop')) onClose?.(); }}>
+  <div class="modal" class:tall bind:this={modalEl} role="dialog" aria-modal="true">
+    <header class="m-head">
+      <div>
+        <div class="m-title">{title}</div>
+        <div class="muted m-sub">{item.title}{item.year ? ` (${item.year})` : ''}</div>
+      </div>
+      <button class="icon-btn" onclick={() => onClose?.()} title="Close"><Icon name="close" /></button>
+    </header>
+
+    <div class="m-body">
+      {#if error}
+        <div class="err">{error}</div>
+      {/if}
+
+      {#if phase === 'configure'}
+        {#if isBoth}
+          <p class="muted">
+            This scans the asset folder on disk for this title and sends the
+            artwork to Plex and to Silo. In Plex, posters remove the “Overlay”
+            label first. Silo has no square-art slot, so square art goes to
+            Plex only, and Silo locks the artwork it receives.
+          </p>
+        {:else if isSilo}
+          <p class="muted">
+            This scans the asset folder on disk for this title and sends the
+            artwork to Silo: poster, backdrop and logo, season posters and
+            title cards. Silo has no square-art slot, so square art is skipped.
+            Silo locks the artwork it receives, so a metadata refresh will not
+            replace it.
+          </p>
+        {:else}
+          <p class="muted">
+            This scans the asset folder on disk for this title and uploads the
+            artwork to Plex. Posters trigger removal of the “Overlay” label first,
+            so Kometa applies its overlay again.
+          </p>
+        {/if}
+
+        {#if isCollection && !isSilo}
+          <label class="field">
+            <span>Collection type</span>
+            <select class="input" bind:value={collectionKind}>
+              <option value="movie">Movie collection</option>
+              <option value="series">Series collection</option>
+            </select>
+          </label>
+        {/if}
+
+        {#if canOverride}
+          {#if showOverride}
+            <fieldset class="override">
+              <legend>Search Plex as</legend>
+              <p class="help">
+                Plex may list this title under a different name or year. These
+                values are only used to find it in Plex; the asset folder is
+                still <span class="folder-name">{item.title}{tmdbYear ? ` (${tmdbYear})` : ''}</span>.
+                Leave the year empty to search without one.
+              </p>
+              <div class="override-row">
+                <label class="o-title">
+                  <span>Title</span>
+                  <input class="input" class:invalid={titleInvalid} bind:value={searchTitle} />
+                </label>
+                <label class="o-year">
+                  <span>Year</span>
+                  <input class="input" class:invalid={yearInvalid} bind:value={searchYear} inputmode="numeric" maxlength="4"
+                    placeholder="Any" />
+                </label>
+              </div>
+              {#if overrideActive}
+                <button type="button" class="link" onclick={resetOverride}>Reset to TMDB values</button>
+              {/if}
+            </fieldset>
+          {:else}
+            <button type="button" class="link" onclick={openOverride}>Search Plex with a different title or year…</button>
+          {/if}
+        {/if}
+
+        {#if !isSilo}
+          <label class="check">
+            <input type="checkbox" bind:checked={uhd} onchange={() => (uhdTouched = true)} />
+            <span>Also update the 4K library</span>
+          </label>
+        {/if}
+
+        <div class="m-actions">
+          <button class="btn" onclick={() => onClose?.()}>Cancel <kbd>Esc</kbd></button>
+          <button class="btn btn-primary" disabled={titleInvalid || yearInvalid} onclick={runScan}>
+            {overrideActive ? 'Search Plex & scan' : 'Scan assets'} <kbd>↵</kbd>
+          </button>
+        </div>
+      {:else if phase === 'scanning'}
+        <div class="center"><div class="spinner"></div><span class="muted">Scanning…</span></div>
+      {:else if phase === 'select'}
+        <div class="muted folder">Folder: {assetFolder}</div>
+        {#if siloTitle}
+          <div class="muted folder">Silo item: {siloTitle}</div>
+        {/if}
+        {#each plexMatches as m}
+          <div class="muted folder">Plex item: <span class:matched-override={overrideActive}>{m}</span></div>
+        {/each}
+        {#each warnings as w}
+          <div class="warn">{w}</div>
+        {/each}
+        {#if groups.length > 1}
+          <div class="global-sel">
+            <span class="tertiary">{selectedCount} of {tasks.length} selected</span>
+            <div class="sel-actions">
+              <button class="btn btn-ghost" disabled={selectedCount === tasks.length} onclick={() => selectAll(true)}>
+                {isBoth ? 'All Servers & Libraries' : 'All Libraries'}
+              </button>
+              <button class="btn btn-ghost" disabled={selectedCount === 0} onclick={() => selectAll(false)}>
+                {isBoth ? 'No Servers & Libraries' : 'No Libraries'}
+              </button>
+            </div>
+          </div>
+        {/if}
+        <div class="groups">
+          {#each groups as g (g.key)}
+            <section class="group">
+              <div class="group-head">
+                <span class="group-title">{g.label}</span>
+                <span class="tertiary group-count">{g.chosen} of {g.tasks.length} selected</span>
+                <div class="sel-actions">
+                  <button class="btn btn-ghost" onclick={() => toggleGroup(g.key, true)}>All</button>
+                  <button class="btn btn-ghost" onclick={() => toggleGroup(g.key, false)}>None</button>
+                </div>
+              </div>
+              {#each g.sections as sec (sec.key)}
+                {@const open = openSections.has(sec.key)}
+                {@const all = sec.chosen === sec.tasks.length}
+                <div class="section" class:open>
+                  <div class="sec-head" class:has-sel={sec.chosen > 0}>
+                    <input
+                      type="checkbox"
+                      checked={all}
+                      use:indeterminate={sec.chosen > 0 && !all}
+                      onchange={() => toggleSection(sec)}
+                      aria-label={`Select all of ${sec.label}`}
+                      title={all ? `Clear ${sec.label}` : `Select all of ${sec.label}`}
+                    />
+                    <button type="button" class="sec-toggle" aria-expanded={open} onclick={() => toggleOpen(sec.key)}>
+                      <span class="chev" class:open><Icon name="chevron" size={14} /></span>
+                      <span class="sec-title">{sec.label}</span>
+                      <span class="tertiary sec-count">{sec.chosen} of {sec.tasks.length}</span>
+                    </button>
+                  </div>
+                  {#if open}
+                    <div class="task-list">
+                      {#each sec.tasks as t (t.taskId)}
+                        <label class="task">
+                          <input type="checkbox" checked={selected[t.taskId]} onchange={() => toggle(t.taskId)} />
+                          {#if previews && fileOf(t)}
+                            <button type="button" class="preview {shapeOf(t)}" title="View full screen"
+                              aria-label={`View ${shortName(t)} full screen`} onclick={() => openPreview(sec.tasks, t)}>
+                              <img src={api.localThumbUrl(fileOf(t), 200)} alt="" loading="lazy"
+                                onerror={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+                            </button>
+                          {/if}
+                          <span class="task-name">{shortName(t)}</span>
+                          <span class="tertiary task-file">{t.filePath.split('/').pop()}</span>
+                        </label>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </section>
+          {/each}
+        </div>
+        <div class="m-actions">
+          <button class="btn" onclick={() => (phase = 'configure')}>Back <kbd>Esc</kbd></button>
+          <button class="btn btn-primary" disabled={selectedCount === 0} onclick={runUpload}>
+            Upload {selectedCount} selected <kbd>↵</kbd>
+          </button>
+        </div>
+      {:else if phase === 'uploading'}
+        <div class="center"><div class="spinner"></div><span class="muted">Uploading…</span></div>
+      {:else if phase === 'done'}
+        <div class="done-bar">
+          <span class="done-summary">
+            <span class="result-icon" class:ok={resultFailed === 0} class:bad={resultFailed > 0}>
+              <Icon name={resultFailed === 0 ? 'check' : 'close'} size={14} />
+            </span>
+            {resultOk} updated{#if resultFailed > 0}, <span class="bad-text">{resultFailed} failed</span>{/if}
+          </span>
+          <button class="btn btn-primary" onclick={() => onClose?.()}>Done <kbd>↵</kbd></button>
+        </div>
+        <div class="groups">
+          {#each resultGroups as g (g.key)}
+            <section class="group">
+              {#if resultGroups.length > 1}
+                <div class="group-head"><span class="group-title">{g.label}</span></div>
+              {/if}
+              {#each g.sections as sec (sec.key)}
+                {@const open = openSections.has(sec.key)}
+                <div class="section" class:open>
+                  <div class="sec-head">
+                    <button type="button" class="sec-toggle" aria-expanded={open} onclick={() => toggleOpen(sec.key)}>
+                      <span class="chev" class:open><Icon name="chevron" size={14} /></span>
+                      <span class="sec-title">{sec.label}</span>
+                      <span class="tertiary sec-count">
+                        {#if sec.failed > 0}<span class="bad-text">{sec.failed} failed</span> · {/if}{sec.tasks.length - sec.failed} of {sec.tasks.length} updated
+                      </span>
+                    </button>
+                  </div>
+                  {#if open}
+                    <div class="task-list">
+                      {#each sec.tasks as r (r.taskId)}
+                        <div class="result">
+                          <span class="result-icon" class:ok={r.success} class:bad={!r.success}>
+                            <Icon name={r.success ? 'check' : 'close'} size={14} />
+                          </span>
+                          <span class="task-name">{shortName(r)}</span>
+                          {#if !r.success}<span class="tertiary task-file">{r.error}</span>{/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </section>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  </div>
+</div>
+
+{#if viewing}
+  <ImageViewer items={viewing.items} index={viewing.index}
+    onIndexChange={(i) => (viewing = { ...viewing, index: i })}
+    onClose={() => (viewing = null)} />
+{/if}
+
+<style>
+  .backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.55);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 200; padding: 20px;
+  }
+  .modal {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    width: 520px; max-width: 100%;
+    max-height: 85vh;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    min-width: min(360px, 100%); min-height: 240px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  .m-head {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 16px 18px; border-bottom: 1px solid var(--border-subtle);
+  }
+  .m-title { font-weight: 600; font-size: 16px; }
+  .m-sub { font-size: 13px; }
+  .icon-btn { background: transparent; border: none; color: var(--text-secondary); }
+  .icon-btn:hover { color: var(--text); }
+  /* Asset list / results: open tall, and allow most of the window. */
+  /* Corner handle to resize (needs the non-visible overflow above). */
+  .modal.tall { resize: both; width: 640px; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); }
+  .m-body { padding: 18px; overflow-y: auto; flex: 1; min-height: 0; }
+  .err {
+    background: rgba(224,82,82,0.12);
+    border: 1px solid var(--danger);
+    color: #f3b4b4;
+    padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px;
+  }
+  .field { display: block; margin: 14px 0; }
+  .field span { display: block; margin-bottom: 6px; font-size: 13px; }
+  .check { display: flex; align-items: center; gap: 8px; margin: 14px 0; }
+  .override {
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px 12px; margin: 14px 0;
+  }
+  .override legend { font-size: 13px; font-weight: 600; padding: 0 4px; }
+  .override .help { font-size: 12px; margin: 2px 0 10px; color: var(--text-secondary); }
+  .override-row { display: flex; gap: 10px; }
+  .override-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  .o-title { flex: 1; min-width: 0; }
+  .o-year { width: 84px; }
+  .override-row .input { width: 100%; }
+  .input.invalid { border-color: var(--danger); }
+  .link {
+    background: none; border: none; padding: 0; margin: 10px 0 0;
+    color: var(--accent); font-size: 12px; cursor: pointer;
+  }
+  .link:hover { text-decoration: underline; }
+  .matched-override { color: #e5a00d; }
+  .folder-name { font-family: var(--mono); font-size: 11px; color: var(--text); }
+  kbd {
+    font: inherit; font-size: 10px; opacity: 0.65; margin-left: 4px;
+    border: 1px solid currentColor; border-radius: 4px; padding: 0 4px;
+  }
+  @media (hover: none) and (pointer: coarse) { kbd { display: none; } }
+  .m-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .center { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px; }
+  .folder { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 10px; }
+  .warn {
+    background: rgba(243,156,18,0.12); border: 1px solid var(--warning); color: #f5cf8f;
+    padding: 6px 10px; border-radius: 6px; margin-bottom: 10px; font-size: 12px;
+  }
+  .groups { display: flex; flex-direction: column; gap: 14px; }
+  .group-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .group-title { font-weight: 600; font-size: 13px; }
+  .group-count { font-size: 12px; }
+  .sel-actions { display: flex; gap: 4px; flex-shrink: 0; margin-left: auto; }
+  .sel-actions .btn { padding: 3px 10px; font-size: 12px; }
+  .task-list { display: flex; flex-direction: column; gap: 4px; }
+  .section { border: 1px solid var(--border-subtle); border-radius: 8px; margin-bottom: 6px; }
+  .section.open { padding-bottom: 6px; }
+  .section .task-list { padding: 0 6px; }
+  .sec-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+  .sec-toggle {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+    background: transparent; border: none; color: var(--text);
+    padding: 2px 0; text-align: left; cursor: pointer;
+  }
+  .sec-title { font-size: 13px; font-weight: 500; }
+  .sec-head.has-sel .sec-title { color: #fff; }
+  .sec-count { font-size: 12px; margin-left: auto; }
+  .chev { display: inline-flex; color: var(--text-secondary); transform: rotate(-90deg); transition: transform 0.15s; }
+  .chev.open { transform: rotate(0deg); }
+  .task, .result {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 6px; background: var(--bg-input);
+  }
+  /* One column width for every shape, so the names line up. */
+  .preview {
+    flex: 0 0 72px; height: 60px; padding: 0; border: none; background: none; cursor: zoom-in;
+    display: flex; align-items: center; justify-content: center; border-radius: 4px;
+  }
+  .preview:focus-visible { outline: 2px solid var(--accent); }
+  .preview img { display: block; max-width: 72px; max-height: 60px; border-radius: 3px; }
+  .preview.logo { background: var(--bg-elevated); }
+  .task-name { flex-shrink: 0; }
+  .task-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .result-icon { display: inline-flex; }
+  .done-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border-subtle);
+  }
+  .done-summary { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+  .bad-text { color: var(--danger); }
+  .result-icon.ok { color: var(--success); }
+  .result-icon.bad { color: var(--danger); }
+  /* Select all / none across every server and library. */
+  .global-sel {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 10px; margin: 4px 0 10px;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input);
+  }
+</style>

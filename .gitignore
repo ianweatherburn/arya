@@ -1,0 +1,46 @@
+# --- Secrets: NEVER commit these ---
+.env
+*.env
+!.env.example
+
+# --- Local app config volume (may contain runtime data) ---
+/config/
+config.json
+
+# --- Swift / SwiftPM build artifacts ---
+.build/
+.swiftpm/
+Package.resolved.bak
+
+# --- Xcode (if anyone opens the package locally on a Mac) ---
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+xcuserdata/
+
+# --- macOS noise ---
+.DS_Store
+
+# --- Editor noise ---
+.vscode/
+.idea/
+*.swp
+
+# --- Node (added when the Svelte front-end stage lands) ---
+node_modules/
+dist/
+
+# Frontend build artifacts
+frontend/node_modules/
+frontend/dist/
+
+# Generated home-screen/PWA icons (rasterized from favicon.svg at build time)
+frontend/public/apple-touch-icon.png
+frontend/public/icon-192.png
+frontend/public/icon-512.png
+
+# Mediux's own skill file, downloaded locally (see CLAUDE.md)
+.claude/skills/mediux/
+
+# Claude Code local settings
+.claude/settings.local.json

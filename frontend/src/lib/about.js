@@ -1,0 +1,47 @@
+// about.js — content of the About screen (AboutContent.svelte): what changed
+// in each release, newest first, and the services this app works with.
+// Add an entry here whenever VERSION changes.
+
+export const RELEASES = [
+  {
+    version: '1.79',
+    date: 'December 2026',
+    changes: [
+      'Free software under the AGPL-3.0 licence. About links to the source code.',
+      'Artwork previews: Update Plex, Update Silo and Update Servers show a thumbnail of each image before you send it. Tap one to view it full screen.',
+      'About screen: tap the version number in the title bar, or open Settings > About.',
+      'Full library scan: the Plex and Silo buttons now match Update Plex and Update Silo, and a caution explains that a scan can take a very long time.',
+      'Sign-in allows 10 attempts per address every 15 minutes, to stop password guessing.',
+      "Reading ThePosterDB's website is off on new installs. Existing installs keep their setting, and ZIP import stays on.",
+      'Silo needs both a server address and an API key. There is no built-in address any more.'
+    ]
+  },
+  {
+    version: '1.74',
+    date: 'December 2026',
+    changes: [
+      'Full library scan: send the artwork saved on disk for every title to Plex or Silo, with progress, history, cancel and resume.',
+      'Optional Update Servers button that updates Plex and Silo together.'
+    ]
+  },
+  {
+    version: '1.70',
+    date: 'December 2026',
+    changes: [
+      'ThePosterDB as an artwork source, by website or ZIP import.',
+      'TMDB, Mediux and ThePosterDB can each be turned on or off.'
+    ]
+  }
+];
+
+// Where the source is. If you run a changed version for other people, the
+// AGPL asks you to offer them your source: point this at it.
+export const SOURCE_URL = 'https://github.com/ianweatherburn/arya';
+
+export const SERVICES = [
+  { badge: 'tmdb', name: 'TMDB', url: 'https://www.themoviedb.org', text: 'Search, titles, and posters, backdrops and logos.' },
+  { badge: 'mediux', name: 'Mediux', url: 'https://mediux.io', text: 'Community artwork, credited to its creators in the gallery.' },
+  { badge: 'tpdb', name: 'ThePosterDB', url: 'https://theposterdb.com', text: 'Community posters and sets.' },
+  { badge: 'plex', name: 'Plex', url: 'https://www.plex.tv', text: 'Media server that artwork can be sent to.' },
+  { badge: 'silo', name: 'Silo', url: 'https://siloserver.org', text: 'Media server that artwork can be sent to.' }
+];

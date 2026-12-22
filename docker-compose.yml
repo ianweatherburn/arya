@@ -1,0 +1,59 @@
+# docker-compose.yml
+#
+# Runs Arya. Configuration values come from the .env file in this
+# same directory (see .env.example). Copy .env.example to .env and fill it in
+# before running.
+#
+# Commands (run from this directory on the server):
+#   docker compose build      # compile the image (first time / after code changes)
+#   docker compose up -d      # start in the background
+#   docker compose logs -f    # follow the logs
+#   docker compose down       # stop and remove the container
+
+services:
+  arya:
+    build: .
+    container_name: arya
+    restart: unless-stopped
+    ports:
+      # host:container — the container always listens on 8080 internally;
+      # HOST_PORT sets which port you browse to on the host (default 8080).
+      # Override HOST_PORT in .env if 8080 is already in use on the host.
+      # Browse to http://<server-lan-ip>:${HOST_PORT}
+      - "${HOST_PORT:-8080}:8080"
+    environment:
+      # --- Secrets (from .env) ---
+      TMDB_API_KEY: "${TMDB_API_KEY}"
+      PLEX_TOKEN: "${PLEX_TOKEN}"
+      PLEX_SERVER: "${PLEX_SERVER}"
+      APP_PASSWORD: "${APP_PASSWORD}"
+      # --- Optional: Silo artwork updates (see .env.example) ---
+      SILO_API_KEY: "${SILO_API_KEY:-}"
+      SILO_SERVER: "${SILO_SERVER:-}"
+      SILO_CALLBACK_URL: "${SILO_CALLBACK_URL:-}"
+      # --- Paths inside the container ---
+      ASSET_PATH: "/assets"
+      # Shown read-only in Settings so you can see which host folder is
+      # mounted. Changing it means editing .env and running
+      # `docker compose up -d` (the app cannot remount its own volume).
+      ASSET_PATH_HOST: "${ASSET_PATH_HOST}"
+      CONFIG_PATH: "/config/config.json"
+      # --- Runtime ---
+      # The app's internal listen port. Keep this at 8080 (the container port
+      # mapped above). Changing it requires changing the container side of the
+      # port mapping too.
+      PORT: "8080"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      # --- Optional: LAN access without password (see .env.example) ---
+      TRUSTED_NETWORKS: "${TRUSTED_NETWORKS:-}"
+      TRUSTED_NETWORKS_EXCLUDE: "${TRUSTED_NETWORKS_EXCLUDE:-}"
+      TRUSTED_HOSTNAMES: "${TRUSTED_HOSTNAMES:-}"
+    volumes:
+      # Your media/asset library on the host -> /assets in the container.
+      # This single path is where TMDB images are saved AND where the Plex
+      # asset folders live (they were unified per the migration design).
+      - "${ASSET_PATH_HOST}:/assets"
+      # Persistent app config (config.json: preferences, history, mappings).
+      - "${CONFIG_PATH_HOST:-./config}:/config"

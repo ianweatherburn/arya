@@ -1,0 +1,21 @@
+# Keep the Docker build context small and free of secrets.
+#
+# NOTE: Docker matches these patterns against the FULL relative path, so a
+# bare `node_modules` would only catch the one at the repo root. Use `**/`
+# for anything that can appear at any depth, or a stray nested file (a Finder
+# .DS_Store, say) silently invalidates a COPY layer and forces a rebuild.
+.git
+.gitignore
+.env
+*.env
+!.env.example
+**/.build/
+**/.swiftpm/
+config/
+**/node_modules/
+**/dist/
+**/.DS_Store
+README.md
+docs/
+**/.vscode/
+**/.idea/

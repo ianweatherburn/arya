@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Arya">
+  <rect width="64" height="64" rx="14" fill="#1e2327"/>
+  <g transform="translate(10 14)">
+    <!-- clapperboard base -->
+    <rect x="0" y="12" width="44" height="26" rx="3" fill="#3b82f6"/>
+    <!-- clapper top -->
+    <g fill="#e8e8e8">
+      <path d="M0 6 L44 2 L45 10 L1 14 Z"/>
+    </g>
+    <!-- clapper diagonal stripes (cut from the top bar) -->
+    <g fill="#1e2327">
+      <path d="M6 5.4 L10 5 L7 13 L3 13.4 Z"/>
+      <path d="M16 4.5 L20 4.1 L17 12.1 L13 12.5 Z"/>
+      <path d="M26 3.6 L30 3.2 L27 11.2 L23 11.6 Z"/>
+      <path d="M36 2.7 L40 2.3 L37 10.3 L33 10.7 Z"/>
+    </g>
+    <!-- search lens on the board -->
+    <circle cx="22" cy="25" r="7" fill="none" stroke="#1e2327" stroke-width="3"/>
+    <line x1="27" y1="30" x2="33" y2="36" stroke="#1e2327" stroke-width="3" stroke-linecap="round"/>
+  </g>
+</svg>

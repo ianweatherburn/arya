@@ -1,0 +1,372 @@
+<script>
+  // Near-full-screen viewer for on-disk images, inside the page (no new tab).
+  //
+  // Navigation within the section it was opened from (`items`):
+  //   - touch: swipe left / right
+  //   - mouse: click-drag left / right, or a two-finger trackpad swipe
+  //   - the ‹ › arrow buttons, shown only when there is somewhere to go
+  //   - keyboard: ← / →
+  // Dismiss: the × button, a tap / click that is not a swipe, or Escape.
+  //
+  // A tap is recognised on `pointerup`, which browsers always deliver. We
+  // cannot wait for `click`: after a swipe, Chrome/WebKit often send no
+  // click for the next tap (the element the gesture started on was swapped
+  // out), so the viewer would not close. But closing on pointerup removes
+  // the viewer before the tap's own click arrives, and that "ghost" click
+  // then lands on whatever is underneath, typically the full-width logo
+  // tile on phones, reopening the viewer there. swallowGhostClick() blocks
+  // that one click.
+  import { fly } from 'svelte/transition';
+  import { api } from '../api.js';
+  import Icon from './Icon.svelte';
+
+  let { items, index = 0, onIndexChange, onClose } = $props();
+
+  const current = $derived(items[index]);
+  const hasPrev = $derived(index > 0);
+  const hasNext = $derived(index < items.length - 1);
+
+  // Direction of the last move, so the incoming image slides in from the
+  // side the user swiped towards.
+  let direction = $state(0);
+  let loaded = $state({}); // path -> true once the full image has loaded
+  let failed = $state({});
+
+  // Live horizontal drag offset, so the image follows the finger / mouse.
+  let dragX = $state(0);
+  let dragging = $state(false);
+
+  const SWIPE_PX = 50;   // horizontal travel that counts as a swipe
+  const TAP_PX = 10;     // movement under this is a tap (dismiss)
+
+  function go(step) {
+    const next = index + step;
+    if (next < 0 || next >= items.length) return;
+    direction = step;
+    onIndexChange?.(next);
+  }
+
+  // Preload the neighbours so swiping feels instant.
+  $effect(() => {
+    for (const i of [index - 1, index + 1]) {
+      if (items[i]) { const img = new Image(); img.src = api.localFileUrl(items[i].file); }
+    }
+  });
+
+  // Lock page scroll while open.
+  $effect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  });
+
+  function onKeydown(e) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose?.(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); go(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); go(-1); }
+  }
+
+  // Blocks the click that a tap produces just after we close, so it cannot
+  // reach the page underneath. Only a click at the same spot within a short
+  // window counts as the ghost: browsers sometimes send no click at all, and
+  // the blocker must not then eat the user's next, real click elsewhere.
+  function swallowGhostClick(x, y) {
+    const block = (e) => {
+      if (Math.abs(e.clientX - x) > 30 || Math.abs(e.clientY - y) > 30) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      cleanup();
+    };
+    const cleanup = () => {
+      window.removeEventListener('click', block, true);
+      clearTimeout(timer);
+    };
+    const timer = setTimeout(cleanup, 400);
+    window.addEventListener('click', block, true);
+  }
+
+  function closeFromTap(x, y) {
+    swallowGhostClick(x, y);
+    onClose?.();
+  }
+
+  // --- Pointer: swipe vs tap ------------------------------------------------
+  let start = null; // { x, y, id }
+
+  function onPointerDown(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest('.nav, .close')) return; // buttons handle themselves
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    dragging = true;
+    dragX = 0;
+  }
+
+  function onPointerMove(e) {
+    if (!start || e.pointerId !== start.id) return;
+    const dx = e.clientX - start.x;
+    // Resist at the ends so it is clear there is nothing further.
+    const atEdge = (dx > 0 && !hasPrev) || (dx < 0 && !hasNext);
+    dragX = atEdge ? dx * 0.25 : dx;
+  }
+
+  function onPointerUp(e) {
+    if (!start || e.pointerId !== start.id) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    start = null;
+    dragging = false;
+    dragX = 0;
+
+    if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
+      go(dx < 0 ? 1 : -1);
+    } else if (Math.abs(dx) < TAP_PX && Math.abs(dy) < TAP_PX) {
+      closeFromTap(e.clientX, e.clientY);
+    }
+    // Short or vertical drags do nothing.
+  }
+
+  function onPointerCancel() {
+    start = null;
+    dragging = false;
+    dragX = 0;
+  }
+
+  // --- Trackpad: two-finger horizontal swipe arrives as wheel deltaX ------
+  //
+  // One physical swipe is a stream of wheel events: finger movement, then
+  // (on macOS) a momentum tail of shrinking deltas that can trickle on for
+  // several seconds. Two failure modes to avoid:
+  //   - unlocking on a timer: the tail outlives it and counts as a second
+  //     swipe (v1.18 skipped images);
+  //   - unlocking only after the stream goes quiet: the tail rarely goes
+  //     quiet before the next swipe starts, so quick repeated swipes were
+  //     ignored (v1.19).
+  // So after a swipe navigates we stay locked, but treat as a NEW gesture:
+  //   - a pause in the stream (WHEEL_QUIET_MS), or
+  //   - a change of direction, or
+  //   - a clear rise in |deltaX| once the stream is decaying. Momentum
+  //     shrinks steadily (never grows), so "decaying" means three events in
+  //     a row that did not grow; uneven finger movement does not qualify,
+  //     which avoids a false second swipe during one slow drag.
+  const WHEEL_TRIGGER = 50;   // accumulated deltaX that counts as a swipe
+  const WHEEL_QUIET_MS = 160; // gap that marks the end of a gesture
+  const RISE_RATIO = 1.6;     // growth over the recent minimum = new swipe
+  const RISE_MIN = 6;         // ignore jitter in the tiny tail values
+
+  let wheelAccum = 0;
+  let wheelLocked = false;
+  let wheelPrev = 0;          // previous |delta|
+  let wheelShrinkRun = 0;     // consecutive events that did not grow
+  let wheelDecaying = false;  // momentum phase reached (sticky)
+  let wheelLow = Infinity;    // lowest |delta| since decay began
+  let wheelDir = 0;
+  let wheelIdleTimer = null;
+
+  function resetWheel() {
+    wheelLocked = false;
+    wheelAccum = 0;
+    wheelPrev = 0;
+    wheelShrinkRun = 0;
+    wheelDecaying = false;
+    wheelLow = Infinity;
+  }
+
+  function onWheel(e) {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+
+    const mag = Math.abs(e.deltaX);
+    const dir = Math.sign(e.deltaX);
+
+    clearTimeout(wheelIdleTimer);
+    wheelIdleTimer = setTimeout(resetWheel, WHEEL_QUIET_MS);
+
+    if (wheelLocked) {
+      const reversed = dir !== 0 && dir !== wheelDir;
+      // Rise is measured against the lowest point of the tail, not the
+      // previous event: new finger movement ramps up gradually (10, 16,
+      // 22, ...), so no single step need be a big jump.
+      const risen = wheelDecaying && mag >= RISE_MIN && mag > wheelLow * RISE_RATIO;
+      wheelShrinkRun = mag <= wheelPrev ? wheelShrinkRun + 1 : 0;
+      if (wheelShrinkRun >= 3) wheelDecaying = true;
+      if (wheelDecaying) wheelLow = Math.min(wheelLow, mag);
+      wheelPrev = mag;
+
+      if (!reversed && !risen) return; // still the same swipe or its momentum
+      resetWheel();                    // a new swipe has begun
+    }
+
+    if (Math.sign(wheelAccum) !== 0 && Math.sign(wheelAccum) !== dir) wheelAccum = 0;
+    wheelAccum += e.deltaX;
+    if (Math.abs(wheelAccum) >= WHEEL_TRIGGER) {
+      go(wheelAccum > 0 ? 1 : -1);
+      wheelDir = dir;
+      wheelAccum = 0;
+      wheelLocked = true;
+      wheelPrev = mag;
+    }
+  }
+
+  // Do not leave a timer running after the viewer closes.
+  $effect(() => () => clearTimeout(wheelIdleTimer));
+
+  function sizeLabel(bytes) {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+</script>
+
+<svelte:window onkeydowncapture={onKeydown} />
+
+<div
+  class="viewer"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Image viewer"
+  tabindex="-1"
+  onpointerdown={onPointerDown}
+  onpointermove={onPointerMove}
+  onpointerup={onPointerUp}
+  onpointercancel={onPointerCancel}
+  onwheel={onWheel}
+>
+  <button
+    type="button"
+    class="close"
+    onclick={(e) => { e.stopPropagation(); onClose?.(); /* click is the tap's last event: no ghost */ }}
+    aria-label="Close viewer"
+    title="Close (Esc)"
+  >
+    <Icon name="close" size={20} />
+  </button>
+
+  <div class="stage">
+    {#key current.file.path}
+      <div
+        class="slide"
+        class:logo={current.shape === 'logo'}
+        class:dragging
+        style:transform={`translateX(${dragX}px)`}
+        in:fly={{ x: direction * 60, duration: 180 }}
+      >
+        {#if !loaded[current.file.path] && !failed[current.file.path]}<div class="spinner"></div>{/if}
+        {#if failed[current.file.path]}
+          <span class="muted">Could not load this image.</span>
+        {:else}
+          <img
+            src={api.localFileUrl(current.file)}
+            alt={current.file.name}
+            draggable="false"
+            class:hidden={!loaded[current.file.path]}
+            onload={() => (loaded = { ...loaded, [current.file.path]: true })}
+            onerror={() => (failed = { ...failed, [current.file.path]: true })}
+          />
+        {/if}
+      </div>
+    {/key}
+
+    {#if hasPrev}
+      <button type="button" class="nav prev" onclick={() => go(-1)} aria-label="Previous image">
+        <Icon name="back" size={22} />
+      </button>
+    {/if}
+    {#if hasNext}
+      <button type="button" class="nav next" onclick={() => go(1)} aria-label="Next image">
+        <Icon name="back" size={22} />
+      </button>
+    {/if}
+  </div>
+
+  <div class="caption">
+    <span class="cap-main">
+      {current.caption}
+      {#if items.length > 1}<span class="counter">{index + 1} / {items.length}</span>{/if}
+    </span>
+    <span class="cap-sub">
+      {current.file.name}{current.file.size ? ` · ${sizeLabel(current.file.size)}` : ''}{current.file.selected ? ' · used by Update Plex' : ''}
+    </span>
+    <span class="cap-hint">
+      {items.length > 1 ? 'Swipe or use the arrows to browse' : 'Tap the image or × to close'}
+    </span>
+  </div>
+</div>
+
+<style>
+  .viewer {
+    position: fixed; inset: 0; z-index: 950;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    background: rgba(12, 14, 16, 0.92);
+    color: var(--text); text-align: center;
+    padding:
+      max(60px, calc(env(safe-area-inset-top) + 52px)) max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    animation: fade 0.15s ease-out;
+    /* We handle horizontal gestures ourselves; no browser pan or zoom. */
+    touch-action: none;
+    user-select: none; -webkit-user-select: none;
+    cursor: zoom-out;
+    outline: none;
+  }
+  .stage {
+    position: relative;
+    flex: 1; min-height: 0; width: 100%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .slide {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 0.18s ease-out;
+  }
+  .slide.dragging { transition: none; cursor: grabbing; }
+  .slide img {
+    max-width: 100%; max-height: 100%; object-fit: contain; display: block;
+    border-radius: 6px; box-shadow: 0 20px 60px rgba(0,0,0,.6);
+    pointer-events: none;
+  }
+  /* Logos are often white or black on transparency: show them on a checkerboard. */
+  .slide.logo img {
+    padding: 16px;
+    background-color: #20252a;
+    background-image:
+      linear-gradient(45deg, #2a3036 25%, transparent 25%),
+      linear-gradient(-45deg, #2a3036 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2a3036 75%),
+      linear-gradient(-45deg, transparent 75%, #2a3036 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+  }
+  .hidden { visibility: hidden; position: absolute; }
+
+  .close {
+    position: absolute; z-index: 3;
+    top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+    width: 40px; height: 40px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(30, 35, 39, 0.72); color: #fff;
+    border: 1px solid rgba(255,255,255,0.18);
+    cursor: pointer;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .close:hover { background: rgba(224, 82, 82, 0.9); border-color: transparent; }
+  .nav {
+    position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+    width: 44px; height: 44px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(30, 35, 39, 0.72); color: #fff;
+    border: 1px solid rgba(255,255,255,0.18);
+    cursor: pointer;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .nav:hover { background: rgba(59, 130, 246, 0.85); border-color: transparent; }
+  .nav.prev { left: 4px; }
+  .nav.next { right: 4px; }
+  .nav.next :global(svg) { transform: scaleX(-1); }
+
+  .caption { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+  .cap-main { font-weight: 600; font-size: 14px; }
+  .counter { font-weight: 400; color: var(--text-tertiary); margin-left: 8px; font-size: 12px; }
+  .cap-sub { font-size: 12px; color: var(--text-secondary); }
+  .cap-hint { font-size: 11px; color: var(--text-tertiary); margin-top: 2px; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+</style>

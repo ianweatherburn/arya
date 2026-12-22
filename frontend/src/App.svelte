@@ -1,0 +1,472 @@
+<script>
+  import { api } from './lib/api.js';
+  import { toasts } from './lib/stores/toast.svelte.js';
+  import SearchHeader from './lib/components/SearchHeader.svelte';
+  import Results from './lib/components/Results.svelte';
+  import PosterGrid from './lib/components/PosterGrid.svelte';
+  import ImageGallery from './lib/components/ImageGallery.svelte';
+  import MediuxGallery from './lib/components/MediuxGallery.svelte';
+  import TpdbGallery from './lib/components/TpdbGallery.svelte';
+  import PlexUpdateModal from './lib/components/PlexUpdateModal.svelte';
+  import Settings from './lib/components/Settings.svelte';
+  import LibraryScan from './lib/components/LibraryScan.svelte';
+  import AboutModal from './lib/components/AboutModal.svelte';
+  import ToastHost from './lib/components/ToastHost.svelte';
+  import DialogHost from './lib/components/DialogHost.svelte';
+  import Icon from './lib/components/Icon.svelte';
+
+  // Replaced at build time by Vite from the repo-root VERSION file.
+  const appVersion = __APP_VERSION__;
+
+  let query = $state('');
+  let selectedType = $state('tv');
+  let results = $state([]);
+  let lastSearchType = $state('tv');
+  let lastQuery = $state(''); // the query the shown results are for
+  let searching = $state(false);
+  let hasSearched = $state(false);
+  let history = $state([]);
+
+  // Overlay views
+  let gallery = $state(null); // { item, imageType }
+  let mediuxItem = $state(null);
+  let mediuxEnabled = $state(false);
+  let mediuxLanguages = $state(['xx', 'en']);
+  // Artwork sources (Settings). TMDB off only hides its artwork buttons;
+  // search still uses TMDB.
+  let tmdbEnabled = $state(true);
+  let tpdb = $state({ enabled: false, scrape: false, zip: false });
+  let tpdbItem = $state(null); // { item, view }
+  let plexItem = $state(null);
+  let serversItem = $state(null);   // Update Servers: Plex and Silo together
+  let combineUpdates = $state(false);
+  let siloItem = $state(null);
+  let siloEnabled = $state(false);
+  let showSettings = $state(false);
+  let showAbout = $state(false);
+  // Full library scan. It runs on the server, so while the dialog is closed
+  // the toolbar button shows that one is under way.
+  let showScan = $state(false);
+  let scanRunning = $state(false);
+  let scanTitle = $state('Full library scan');
+  // Bumped when the gallery or Update Plex dialog closes, so any open
+  // Show Local panels re-read the disk and pick up new downloads.
+  let localRefreshKey = $state(0);
+  let defaultGrid = $state('medium');
+  let showTmdbId = $state(false);
+  let showFirstLocal = $state(true);
+  // Poster grid (search box empty): default order per type, from Settings.
+  let gridSorts = $state({ tv: 'episode-desc', movie: 'added-desc', collection: 'added-desc' });
+  // A poster tap opens Show Local on its result even if Settings says not to.
+  let forceLocal = $state(false);
+  // Plex Unavailable Manager's address (Settings); enables "Check files".
+  let pumUrl = $state('');
+  let session = $state(null); // { mode, clientAddress, trustedNetworks }
+
+  loadHistory();
+  loadDefaults();
+  loadSession();
+  loadSilo();
+
+  $effect(() => {
+    if (showScan) return;
+    let timer;
+    let gone = false;
+    async function check() {
+      try {
+        const active = (await api.scanOverview()).filter((s) => s.job?.active);
+        if (gone) return;
+        scanRunning = active.length > 0;
+        scanTitle = scanRunning
+          ? 'Library scan running: ' + active.map((s) => {
+              const pct = s.job.total ? ` ${Math.floor((100 * s.job.counts.processed) / s.job.total)}%` : '';
+              return (s.server === 'plex' ? 'Plex' : 'Silo') + pct;
+            }).join(', ')
+          : 'Full library scan';
+      } catch { /* non-fatal */ }
+      if (!gone && scanRunning) timer = setTimeout(check, 10000);
+    }
+    check();
+    return () => { gone = true; clearTimeout(timer); };
+  });
+
+  async function loadHistory() {
+    try { history = await api.getHistory(); } catch { /* non-fatal */ }
+  }
+
+  async function loadDefaults() {
+    try {
+      const s = await api.getSettings();
+      defaultGrid = s.gridSize || 'medium';
+      showTmdbId = !!s.showTMDBID;
+      combineUpdates = !!s.combineServerUpdates;
+      showFirstLocal = s.showFirstResultLocalAssets !== false;
+      // Mediux's public API needs no token: on unless turned off in Settings.
+      mediuxEnabled = s.mediuxEnabled !== false;
+      mediuxLanguages = s.mediuxLanguages ?? ['xx', 'en'];
+      tmdbEnabled = s.tmdbEnabled !== false;
+      const tpdbOn = s.tpdbEnabled !== false;
+      tpdb = {
+        enabled: tpdbOn,
+        scrape: tpdbOn && s.tpdbScrapeEnabled !== false,
+        zip: tpdbOn && s.tpdbZipEnabled !== false
+      };
+      pumUrl = s.pumURL || '';
+      gridSorts = {
+        tv: s.gridSortTV || 'episode-desc',
+        movie: s.gridSortMovie || 'added-desc',
+        collection: s.gridSortCollection || 'added-desc'
+      };
+    } catch { /* non-fatal */ }
+  }
+
+  async function loadSilo() {
+    try { siloEnabled = (await api.siloStatus()).configured; } catch { siloEnabled = false; }
+  }
+
+  async function loadSession() {
+    try { session = await api.session(); } catch { /* non-fatal */ }
+  }
+
+  async function doSearch() {
+    const q = query.trim();
+    if (!q) return;
+    searching = true;
+    hasSearched = true;
+    forceLocal = false;
+    const type = selectedType;
+    try {
+      results = await api.search(q, type);
+      lastSearchType = type;
+      lastQuery = q;
+      loadHistory();
+    } catch (e) {
+      toasts.error(`Search failed: ${e.message}`);
+      results = [];
+    } finally {
+      searching = false;
+    }
+  }
+
+  // A poster in the grid: as if its title had been searched and picked.
+  // Movies and shows with a TMDB id show just that title. Collections (Plex
+  // does not tie them to TMDB) and unmatched titles search TMDB by name and
+  // keep the exact name match if there is one.
+  async function pickPoster(it, type) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    query = it.title;
+    selectedType = type;
+    searching = true;
+    hasSearched = true;
+    forceLocal = true;
+    try {
+      if (it.tmdbId && type !== 'collection') {
+        results = [await api.tmdbTitle(type, it.tmdbId)];
+      } else {
+        const found = await api.search(it.title, type);
+        const norm = (t) => (t || '').toLowerCase().replace(/\s+collection$/, '').trim();
+        const exact = found.filter((r) => norm(r.title) === norm(it.title)
+          && (type === 'collection' || !it.year || String(r.year) === String(it.year)));
+        results = exact.length ? exact.slice(0, 1) : found;
+        loadHistory();
+      }
+      lastSearchType = type;
+      lastQuery = it.title;
+    } catch (e) {
+      toasts.error(`Could not open '${it.title}': ${e.message}`);
+      results = [];
+    } finally {
+      searching = false;
+    }
+  }
+
+  // Opened from Plex Unavailable Manager's "Artwork" link: /?plex=<ratingKey>.
+  // Show that title as if it had been picked from the poster grid, then take
+  // the parameter off the address so a reload doesn't repeat it.
+  async function openFromPlexLink() {
+    const key = new URLSearchParams(location.search).get('plex');
+    if (!key) return;
+    window.history.replaceState(window.history.state, "", location.pathname + location.hash);
+    try {
+      const ref = await api.plexItem(key);
+      await pickPoster({ title: ref.title, year: ref.year, tmdbId: ref.tmdbId }, ref.mediaType);
+    } catch (e) {
+      toasts.error(`Could not open the Plex title: ${e.message}`);
+    }
+  }
+  openFromPlexLink();
+
+  function clearSearch() {
+    results = [];
+    hasSearched = false;
+  }
+
+  // Tapping the brand (icon or "Arya") returns to the start screen:
+  // empty search, Shows selected, no results, scrolled to the top. Overlays
+  // (galleries, dialogs, Settings) cover the top bar, so none can be open.
+  function goHome() {
+    query = '';
+    selectedType = 'tv';
+    results = [];
+    lastQuery = '';
+    lastSearchType = 'tv';
+    hasSearched = false;
+    searching = false;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function selectHistory(item) {
+    query = item.searchText;
+    selectedType = item.mediaType;
+    doSearch();
+  }
+
+  async function removeHistory(item) {
+    try {
+      await api.removeHistory(item.id);
+      history = history.filter((h) => h.id !== item.id);
+    } catch (e) {
+      toasts.error(e.message);
+    }
+  }
+
+  async function clearHistory() {
+    try {
+      await api.clearHistory();
+      history = [];
+    } catch (e) {
+      toasts.error(e.message);
+    }
+  }
+
+  function openGallery(item, imageType) {
+    gallery = { item, imageType };
+  }
+</script>
+
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <button type="button" class="brand-home" onclick={goHome} title="Back to the start screen"
+        aria-label="Arya: back to the start screen">
+        <img class="brand-icon" src="/favicon.svg" alt="" width="24" height="24" />
+        <span class="brand-mark">Arya</span>
+      </button>
+      <button type="button" class="brand-version tertiary" onclick={() => (showAbout = true)}
+        title="About this version" aria-label="Version {appVersion}: about and what's new">v{appVersion}</button>
+    </div>
+    <div class="top-actions">
+      <button class="btn btn-ghost scan-btn" class:running={scanRunning} onclick={() => (showScan = true)}
+        title={scanTitle} aria-label={scanTitle}>
+        <Icon name="libraryScan" size={18} />
+      </button>
+      <button class="btn btn-ghost" onclick={() => (showSettings = true)} title="Settings" aria-label="Settings">
+        <Icon name="settings" size={18} />
+      </button>
+    </div>
+  </div>
+
+  <div class="content">
+    <SearchHeader
+      bind:query
+      bind:selectedType
+      {history}
+      onSearch={doSearch}
+      onClear={clearSearch}
+      onSelectHistory={selectHistory}
+      onRemoveHistory={removeHistory}
+      onClearHistory={clearHistory}
+    />
+
+    <div class="results-area">
+      {#if searching}
+        <div class="center"><div class="spinner"></div></div>
+      {:else if !query.trim()}
+        <PosterGrid type={selectedType} defaultSorts={gridSorts} onPick={pickPoster} />
+      {:else if hasSearched}
+        <Results
+          {results}
+          mediaType={lastSearchType}
+          query={lastQuery}
+          {showTmdbId}
+          showFirstLocal={showFirstLocal || forceLocal}
+          {pumUrl}
+          {mediuxEnabled}
+          {tmdbEnabled}
+          {tpdb}
+          {siloEnabled}
+          {combineUpdates}
+          {localRefreshKey}
+          onOpenGallery={openGallery}
+          onOpenMediux={(item, kind, season = null) => (mediuxItem = { item, kind, season })}
+          onOpenTpdb={(item, view) => (tpdbItem = { item, view })}
+          onPlexUpdate={(item) => (plexItem = item)}
+          onSiloUpdate={(item) => (siloItem = item)}
+          onServersUpdate={(item) => (serversItem = item)}
+        />
+      {:else}
+        <div class="welcome tertiary">
+          <p>Search TMDB to find artwork for your library.</p>
+          <p class="small">Return searches Shows, Shift+Return Movies, Alt+Return Collections.</p>
+        </div>
+      {/if}
+    </div>
+  </div>
+
+  <footer class="footer tertiary">
+    {#if session}
+      <span class="footer-row">
+      {#if session.mode === 'trustedNetwork'}
+        <span class="mode-dot lan"></span>
+        LAN access without password ({session.trustedNetworks.join(', ')}) · this device {session.clientAddress}
+      {:else}
+        <span class="mode-dot"></span>
+        Signed in with password · <a href="/logout">Sign out</a>
+      {/if}
+      </span>
+    {/if}
+    <span class="footer-row">
+      <a class="tmdb-link" href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">
+        <img src="/tmdb-logo.svg" alt="TMDB" width="108" height="9" />
+      </a>
+      This product uses the TMDB API but is not endorsed or certified by TMDB.
+    </span>
+  </footer>
+
+  {#if gallery}
+    <ImageGallery
+      item={gallery.item}
+      mediaType={lastSearchType}
+      imageType={gallery.imageType}
+      gridSize={defaultGrid}
+      onClose={() => { gallery = null; localRefreshKey++; }}
+      onGridSizeChange={(g) => (defaultGrid = g)}
+    />
+  {/if}
+
+  {#if mediuxItem}
+    <MediuxGallery
+      item={mediuxItem.item}
+      initialKind={mediuxItem.kind}
+      initialSeason={mediuxItem.season ?? null}
+      preferredLanguages={mediuxLanguages}
+      mediaType={lastSearchType}
+      gridSize={defaultGrid}
+      onClose={() => { mediuxItem = null; localRefreshKey++; }}
+      onGridSizeChange={(g) => (defaultGrid = g)}
+    />
+  {/if}
+
+  {#if tpdbItem}
+    <TpdbGallery
+      item={tpdbItem.item}
+      initialView={tpdbItem.view}
+      {tpdb}
+      mediaType={lastSearchType}
+      gridSize={defaultGrid}
+      onClose={() => { tpdbItem = null; localRefreshKey++; }}
+      onGridSizeChange={(g) => (defaultGrid = g)}
+    />
+  {/if}
+
+  {#if plexItem}
+    <PlexUpdateModal
+      item={plexItem}
+      mediaType={lastSearchType}
+      onClose={() => { plexItem = null; localRefreshKey++; }}
+    />
+  {/if}
+
+  {#if serversItem}
+    <PlexUpdateModal
+      item={serversItem}
+      mediaType={lastSearchType}
+      target="both"
+      onClose={() => { serversItem = null; localRefreshKey++; }}
+    />
+  {/if}
+
+  {#if siloItem}
+    <PlexUpdateModal
+      item={siloItem}
+      mediaType={lastSearchType}
+      target="silo"
+      onClose={() => { siloItem = null; }}
+    />
+  {/if}
+
+  {#if showSettings}
+    <Settings onClose={() => { showSettings = false; loadDefaults(); loadSilo(); }} />
+  {/if}
+
+  {#if showScan}
+    <LibraryScan onClose={() => (showScan = false)} />
+  {/if}
+
+  {#if showAbout}
+    <AboutModal onClose={() => (showAbout = false)} />
+  {/if}
+
+  <ToastHost />
+  <DialogHost />
+</div>
+
+<style>
+  .app { min-height: 100vh; display: flex; flex-direction: column; }
+  /* Sticky, and padded for the iOS status bar: the home-screen app uses a
+     translucent status bar, so without this the page scrolls under the
+     clock and battery. */
+  .topbar {
+    position: sticky; top: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left));
+    padding-top: max(12px, env(safe-area-inset-top));
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elevated);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
+  .brand-home {
+    display: flex; align-items: center; gap: 8px;
+    background: none; border: none; padding: 0; margin: 0;
+    font: inherit; letter-spacing: inherit; cursor: pointer; border-radius: 6px;
+  }
+  .brand-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .brand-icon { display: block; border-radius: 5px; }
+  .brand-mark { color: var(--accent); }
+  .brand-version {
+    margin-left: 2px; padding: 6px; font-size: 12px; font-weight: 500; letter-spacing: 0;
+    background: none; border: none; border-radius: 6px; cursor: pointer;
+  }
+  .brand-version:focus-visible { outline: 2px solid var(--accent); }
+  @media (hover: hover) { .brand-version:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; } }
+  .top-actions { display: flex; align-items: center; gap: 2px; }
+  .scan-btn { position: relative; }
+  .scan-btn.running { color: var(--accent); }
+  .scan-btn.running::after {
+    content: ''; position: absolute; top: 5px; right: 8px;
+    width: 7px; height: 7px; border-radius: 50%; background: var(--success);
+    animation: scan-pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes scan-pulse { 50% { opacity: 0.35; } }
+  .content { flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 20px; }
+  .results-area { margin-top: 22px; }
+  .center { display: flex; justify-content: center; padding: 60px; }
+  .welcome { text-align: center; padding: 60px 20px; }
+  .welcome .small { font-size: 12px; margin-top: 8px; }
+  .footer {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 10px 20px max(10px, env(safe-area-inset-bottom));
+    font-size: 11px; border-top: 1px solid var(--border-subtle);
+    text-align: center;
+  }
+  .footer-row { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+  @media (max-width: 640px) {
+    .content { padding: 12px max(12px, env(safe-area-inset-left)); }
+    .results-area { margin-top: 14px; }
+  }
+  .footer a { color: var(--text-secondary); }
+  .tmdb-link { display: inline-flex; margin-right: 4px; }
+  .mode-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+  .mode-dot.lan { background: var(--warning); }
+</style>
