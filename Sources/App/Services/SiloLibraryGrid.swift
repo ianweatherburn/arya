@@ -47,11 +47,11 @@ actor SiloLibraryGrid {
 
     /// The list for `type` ("tv", "movie" or "collection").
     func list(
-        type: String, server: String, apiKey: String, maxAgeHours: Int, refresh: Bool
+        type: String, server: String, apiKey: String, maxAge: TimeInterval, refresh: Bool
     ) async throws -> (list: SiloGridList, fromCache: Bool) {
         if !refresh, let cached = memory[type] ?? readCache(type),
-           cached.schema == SiloGridList.currentSchema, cached.server == server, maxAgeHours > 0,
-           Date().timeIntervalSince1970 - cached.cachedAt < Double(maxAgeHours) * 3600 {
+           cached.schema == SiloGridList.currentSchema, cached.server == server,
+           Date().timeIntervalSince1970 - cached.cachedAt < maxAge {
             memory[type] = cached
             return (cached, true)
         }

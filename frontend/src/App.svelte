@@ -1,5 +1,8 @@
 <script>
+  import { untrack } from 'svelte';
   import { api } from './lib/api.js';
+  import { trail } from './lib/stores/trail.svelte.js';
+  import { swipeBack } from './lib/backNavigation.js';
   import { toasts } from './lib/stores/toast.svelte.js';
   import SearchHeader from './lib/components/SearchHeader.svelte';
   import Results from './lib/components/Results.svelte';
@@ -14,18 +17,27 @@
   import ToastHost from './lib/components/ToastHost.svelte';
   import DialogHost from './lib/components/DialogHost.svelte';
   import Icon from './lib/components/Icon.svelte';
+  import { dialog } from './lib/stores/dialog.svelte.js';
 
   // Replaced at build time by Vite from the repo-root VERSION file.
   const appVersion = __APP_VERSION__;
 
   let query = $state('');
   let selectedType = $state('tv');
-  let results = $state([]);
-  let lastSearchType = $state('tv');
-  let lastQuery = $state(''); // the query the shown results are for
-  let searching = $state(false);
-  let hasSearched = $state(false);
   let history = $state([]);
+
+  // The page of results on screen, if any (see trail.svelte.js):
+  // { query, type, results, searching, forceLocal }. An empty search box is
+  // the start screen.
+  const lastSearchType = $derived(trail.page?.type ?? selectedType);
+  const showGrid = $derived(!query.trim());
+  // The grid keeps its type while it is hidden, whatever is searched for.
+  let gridType = $state('tv');
+  $effect.pre(() => { if (showGrid) gridType = selectedType; });
+  // Emptying the search box starts over.
+  $effect(() => {
+    if (showGrid && trail.depth) untrack(() => trail.reset());
+  });
 
   // Overlay views
   let gallery = $state(null); // { item, imageType }
@@ -65,8 +77,8 @@
   let showFirstLocal = $state(true);
   // Poster grid (search box empty): default order per type, from Settings.
   let gridSorts = $state({ tv: 'episode-desc', movie: 'added-desc', collection: 'added-desc' });
-  // A poster tap opens Show Local on its result even if Settings says not to.
-  let forceLocal = $state(false);
+  // Minutes after which the grid is read from the servers again (Settings).
+  let gridRefreshMinutes = $state(120);
   // Plex Unavailable Manager's address (Settings); enables "Check files".
   let pumUrl = $state('');
   let session = $state(null); // { mode, clientAddress, trustedNetworks }
@@ -120,6 +132,7 @@
         zip: tpdbOn && s.tpdbZipEnabled !== false
       };
       pumUrl = s.pumURL || '';
+      gridRefreshMinutes = s.gridRefreshMinutes ?? 120;
       gridSorts = {
         tv: s.gridSortTV || 'episode-desc',
         movie: s.gridSortMovie || 'added-desc',
@@ -149,20 +162,46 @@
   async function doSearch() {
     const q = query.trim();
     if (!q) return;
-    searching = true;
-    hasSearched = true;
-    forceLocal = false;
     const type = selectedType;
+    // The same words again (usually as another type) refine this page; other
+    // words open a new one, with this one behind Back.
+    let page = trail.page;
+    if (page && page.query === q) Object.assign(page, { type, results: [], searching: true, forceLocal: false });
+    else page = trail.push({ query: q, type, results: [], searching: true, forceLocal: false });
+    const ask = page.ask = Symbol();
     try {
-      results = await api.search(q, type);
-      lastSearchType = type;
-      lastQuery = q;
+      const found = await api.search(q, type);
+      if (page.ask !== ask) return; // searched again meanwhile
+      page.results = found;
       loadHistory();
     } catch (e) {
+      if (page.ask !== ask) return;
       toasts.error(`Search failed: ${e.message}`);
-      results = [];
-    } finally {
-      searching = false;
+    }
+    page.searching = false;
+  }
+
+  // Back and forward. The search box and type follow the page.
+  function syncSearch() {
+    query = trail.page?.query ?? '';
+    selectedType = trail.page?.type ?? gridType;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }
+  function goBack() {
+    trail.back();
+    syncSearch();
+  }
+  const dialogOpen = $derived(!!(plexItem || siloItem || serversItem || showSettings || showScan || showAbout));
+  const covered = $derived(dialogOpen || !!(gallery || mediuxItem || tpdbItem));
+  function onPopState(e) {
+    const blocked = dialogOpen;
+    if (trail.onPop(e.state, blocked)) syncSearch();
+    else if (blocked) {
+      // Back closes the dialog, not the page under it. Settings stays: it may
+      // hold unsaved changes.
+      if (plexItem || serversItem) localRefreshKey++;
+      plexItem = siloItem = serversItem = null;
+      showScan = showAbout = false;
     }
   }
 
@@ -170,14 +209,13 @@
   // Movies and shows with a TMDB id show just that title. Collections (rarely
   // tied to TMDB) and unmatched titles search TMDB by name and
   // keep the exact name match if there is one.
-  async function pickPoster(it, type) {
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    query = it.title;
+  async function pickPoster(it, type, options) {
+    const page = trail.push({ query: it.title.trim(), type, results: [], searching: true, forceLocal: true }, options);
+    const ask = page.ask = Symbol();
+    query = page.query;
     selectedType = type;
-    searching = true;
-    hasSearched = true;
-    forceLocal = true;
     try {
+      let results;
       if (it.tmdbId && type !== 'collection') {
         results = [await api.tmdbTitle(type, it.tmdbId)];
       } else {
@@ -188,14 +226,13 @@
         results = exact.length ? exact.slice(0, 1) : found;
         loadHistory();
       }
-      lastSearchType = type;
-      lastQuery = it.title;
+      if (page.ask !== ask) return;
+      page.results = results;
     } catch (e) {
+      if (page.ask !== ask) return;
       toasts.error(`Could not open '${it.title}': ${e.message}`);
-      results = [];
-    } finally {
-      searching = false;
     }
+    page.searching = false;
   }
 
   // Opened from Plex Unavailable Manager's "Artwork" link: /?plex=<ratingKey>.
@@ -207,17 +244,13 @@
     window.history.replaceState(window.history.state, "", location.pathname + location.hash);
     try {
       const ref = await api.plexItem(key);
-      await pickPoster({ title: ref.title, year: ref.year, tmdbId: ref.tmdbId }, ref.mediaType);
+      await pickPoster({ title: ref.title, year: ref.year, tmdbId: ref.tmdbId }, ref.mediaType,
+        { replaceEntry: true }); // the browser's back returns to Plex Unavailable Manager
     } catch (e) {
       toasts.error(`Could not open the Plex title: ${e.message}`);
     }
   }
   openFromPlexLink();
-
-  function clearSearch() {
-    results = [];
-    hasSearched = false;
-  }
 
   // Tapping the brand (icon or "Arya") returns to the start screen:
   // empty search, Shows selected, no results, scrolled to the top. Overlays
@@ -225,11 +258,7 @@
   function goHome() {
     query = '';
     selectedType = 'tv';
-    results = [];
-    lastQuery = '';
-    lastSearchType = 'tv';
-    hasSearched = false;
-    searching = false;
+    trail.reset();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -263,9 +292,20 @@
   }
 </script>
 
+<svelte:window onpopstate={onPopState} />
+
 <div class="app">
   <div class="topbar">
     <div class="brand">
+      {#if trail.depth && !showGrid}
+        <!-- First in the pinned bar: always in reach, and where the
+             galleries have theirs. -->
+        <button type="button" class="btn btn-ghost top-back" onclick={goBack}
+          title={trail.depth > 1 ? 'Back to the previous results' : 'Back to your library'}
+          aria-label={trail.depth > 1 ? 'Back to the previous results' : 'Back to your library'}>
+          <Icon name="back" size={16} /> <span class="top-back-label">Back</span>
+        </button>
+      {/if}
       <button type="button" class="brand-home" onclick={goHome} title="Back to the start screen"
         aria-label="Arya: back to the start screen">
         <img class="brand-icon" src="/favicon.svg" alt="" width="24" height="24" />
@@ -291,26 +331,30 @@
       bind:selectedType
       {history}
       onSearch={doSearch}
-      onClear={clearSearch}
       onSelectHistory={selectHistory}
       onRemoveHistory={removeHistory}
       onClearHistory={clearHistory}
     />
 
     <div class="results-area">
-      {#if searching}
-        <div class="center"><div class="spinner"></div></div>
-      {:else if !query.trim()}
+      <div hidden={!showGrid}>
         {#key gridKey}
-          <PosterGrid type={selectedType} defaultSorts={gridSorts} onPick={pickPoster} />
+          <PosterGrid type={gridType} defaultSorts={gridSorts} refreshMinutes={gridRefreshMinutes}
+            active={showGrid} onPick={pickPoster} />
         {/key}
-      {:else if hasSearched}
+      </div>
+      {#each trail.pages as page, i (page.id)}
+      {@const current = !showGrid && trail.depth === i + 1}
+      <div class="page" hidden={!current} use:swipeBack={{ onBack: goBack, enabled: current && !covered && !dialog.open }}>
+      {#if page.searching}
+        <div class="center"><div class="spinner"></div></div>
+      {:else}
         <Results
-          {results}
-          mediaType={lastSearchType}
-          query={lastQuery}
+          results={page.results}
+          mediaType={page.type}
+          query={page.query}
           {showTmdbId}
-          showFirstLocal={showFirstLocal || forceLocal}
+          showFirstLocal={showFirstLocal || page.forceLocal}
           pumUrl={plexEnabled ? pumUrl : ''}
           {mediuxEnabled}
           {tmdbEnabled}
@@ -326,7 +370,10 @@
           onSiloUpdate={(item) => (siloItem = item)}
           onServersUpdate={(item) => (serversItem = item)}
         />
-      {:else}
+      {/if}
+      </div>
+      {/each}
+      {#if !showGrid && !trail.depth}
         <div class="welcome tertiary">
           <p>Search TMDB to find artwork for your library.</p>
           <p class="small">Return searches Shows, Shift+Return Movies, Alt+Return Collections.</p>
@@ -452,7 +499,7 @@
 </div>
 
 <style>
-  .app { min-height: 100vh; display: flex; flex-direction: column; }
+  .app { min-height: 100vh; display: flex; flex-direction: column; overflow-x: clip; }
   /* Sticky, and padded for the iOS status bar: the home-screen app uses a
      translucent status bar, so without this the page scrolls under the
      clock and battery. */
@@ -471,6 +518,9 @@
     font: inherit; letter-spacing: inherit; cursor: pointer; border-radius: 6px;
   }
   .brand-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .top-back { gap: 4px; margin-left: -10px; padding: 7px 10px; font-size: 14px; font-weight: 500; letter-spacing: 0; }
+  /* The swiped page stays tall enough to swipe on below a short result. */
+  .page { min-height: 60vh; }
   .brand-icon { display: block; border-radius: 5px; }
   .brand-mark { color: var(--accent); }
   .brand-version {
@@ -503,6 +553,8 @@
   @media (max-width: 640px) {
     .content { padding: 12px max(12px, env(safe-area-inset-left)); }
     .results-area { margin-top: 14px; }
+    .top-back { min-width: 40px; min-height: 40px; margin: -4px 0 -4px -12px; justify-content: center; }
+    .top-back-label { display: none; }
   }
   .footer a { color: var(--text-secondary); }
   .tmdb-link { display: inline-flex; margin-right: 4px; }

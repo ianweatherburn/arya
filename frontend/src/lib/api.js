@@ -67,7 +67,9 @@ export const api = {
     request('/api/download', { method: 'POST', body: JSON.stringify(payload) }),
 
   // Poster grid (search box empty): Plex library lists, and one TMDB title
-  libraryList: (type, refresh = false) => request(`/api/library/${type}${refresh ? '?refresh=1' : ''}`),
+  // mode: 'cached' = whatever the server holds, however old; 'refresh' = read
+  // the media servers now; otherwise they are read if the list is too old.
+  libraryList: (type, mode = '') => request(`/api/library/${type}${mode ? `?${mode}=1` : ''}`, { cache: 'no-store' }),
   tmdbTitle: (type, id) => request(`/api/tmdb/${type}/${id}`),
 
   // Links with Plex Unavailable Manager (both apps name a title by Plex ratingKey)

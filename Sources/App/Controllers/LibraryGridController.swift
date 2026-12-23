@@ -5,8 +5,10 @@
 //  The poster grid shown while the search box is empty (see
 //  PlexLibraryGrid.swift, SiloLibraryGrid.swift and LibraryGridMerge.swift):
 //
-//    GET /api/library/:type[?refresh=1]   titles of the mapped Plex
+//    GET /api/library/:type               titles of the mapped Plex
 //                                         libraries and of Silo; type = tv | movie | collection
+//        ?refresh=1                       read the servers now
+//        ?cached=1                        whatever is cached, however old
 //    GET /api/library-poster?src=&w=&h=   a poster from Plex (resized by
 //                                         Plex) or Silo; keys and tokens
 //                                         stay on the server
@@ -23,8 +25,9 @@ struct LibraryGridDTO: Content {
     let type: String
     let cachedAt: Double
     let fromCache: Bool
-    /// The "library cache hours" setting, so the UI can say when it re-reads.
-    let maxAgeHours: Int
+    /// Seconds since `cachedAt` by this server's clock, so the UI can tell
+    /// when a refresh is due even if the device's clock is wrong.
+    let ageSeconds: Double
     /// The servers these titles were read from ("plex", "silo").
     let servers: [String]
     /// A configured server that could not be read; its titles are missing.
@@ -50,7 +53,9 @@ struct LibraryGridController: RouteCollection {
         let refresh = (req.query[String.self, at: "refresh"] ?? "") == "1"
 
         let conn = await state.connection()
-        let maxAge = await state.configStore.preferences().libraryCacheHours
+        let cached = (req.query[String.self, at: "cached"] ?? "") == "1"
+        let minutes = await state.configStore.preferences().gridRefreshMinutes
+        let maxAge: TimeInterval = cached || minutes == 0 ? .infinity : TimeInterval(minutes) * 60
 
         // Both servers at once. One failing still shows the other's titles.
         async let plexRead = conn.plexConfigured
@@ -74,11 +79,12 @@ struct LibraryGridController: RouteCollection {
             throw Abort(.badGateway, reason: problems.isEmpty
                 ? "No media server is configured (Settings > Connections)." : problems.joined(separator: " "))
         }
+        let cachedAt = lists.values.map(\.cachedAt).min() ?? 0
         return LibraryGridDTO(
             type: type,
-            cachedAt: lists.values.map(\.cachedAt).min() ?? 0,
+            cachedAt: cachedAt,
             fromCache: lists.values.allSatisfy(\.fromCache),
-            maxAgeHours: maxAge,
+            ageSeconds: max(0, Date().timeIntervalSince1970 - cachedAt),
             servers: ScanServer.allCases.filter { lists[$0] != nil }.map(\.rawValue),
             warnings: problems,
             items: LibraryGridMerge.merge(
@@ -99,7 +105,7 @@ struct LibraryGridController: RouteCollection {
     }
 
     private static func plexItems(_ state: AppState, _ conn: EffectiveConnection, type: String,
-                                  maxAge: Int, refresh: Bool) async throws -> ServerList {
+                                  maxAge: TimeInterval, refresh: Bool) async throws -> ServerList {
         let libs = await state.configStore.plexLibraries()
         var sections: [PlexLibraryGrid.Section] = []
         // Collections live in the movie libraries.
@@ -110,15 +116,15 @@ struct LibraryGridController: RouteCollection {
         }
         let r = try await state.libraryGrid.list(
             type: type, sections: sections, server: conn.plexServer, token: conn.plexToken,
-            maxAgeHours: maxAge, refresh: refresh)
+            maxAge: maxAge, refresh: refresh)
         return ServerList(items: r.list.items, cachedAt: r.list.cachedAt, fromCache: r.fromCache)
     }
 
     private static func siloItems(_ state: AppState, _ conn: EffectiveConnection, type: String,
-                                  maxAge: Int, refresh: Bool) async throws -> ServerList {
+                                  maxAge: TimeInterval, refresh: Bool) async throws -> ServerList {
         let r = try await state.siloGrid.list(
             type: type, server: conn.siloServer, apiKey: conn.siloAPIKey ?? "",
-            maxAgeHours: maxAge, refresh: refresh)
+            maxAge: maxAge, refresh: refresh)
         return ServerList(items: r.list.items, cachedAt: r.list.cachedAt, fromCache: r.fromCache)
     }
 

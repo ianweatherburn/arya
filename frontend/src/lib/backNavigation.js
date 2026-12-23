@@ -1,5 +1,5 @@
-// backNavigation.js — ways back out of a full-screen overlay (the TMDB and
-// Mediux galleries), besides its Back button.
+// backNavigation.js — ways back out of a full-screen overlay (the artwork
+// galleries) or a page of results, besides their Back button.
 //
 // 1. swipeBack (Svelte action): a rightward swipe on a touch screen. The
 //    overlay follows the finger, uncovering the results underneath like an
@@ -13,6 +13,7 @@
 //    trackpad swipe in desktop Safari and Chrome, the mouse back button and
 //    Alt/Cmd+←. Closing with the Back button (or Escape, or swipeBack)
 //    removes the entry again, so history does not fill up with stale steps.
+//    (Pages of results have their own entries: see stores/trail.svelte.js.)
 
 const AXIS_LOCK_PX = 10;     // movement before deciding horizontal vs vertical
 const CLOSE_FRACTION = 0.3;  // drag past this share of the width closes
@@ -84,7 +85,12 @@ export function swipeBack(node, params) {
     mode = null;
     node.style.transition = `transform ${ANIM_MS}ms ease-out`;
     node.style.transform = `translateX(${width}px)`;
-    setTimeout(() => onBack?.(), ANIM_MS);
+    setTimeout(() => {
+      onBack?.();
+      // An overlay is gone by now. A page of results is only hidden, and may
+      // be shown again.
+      setTimeout(() => { closing = false; reset(false); }, 0);
+    }, ANIM_MS);
   }
 
   function onCancel() {

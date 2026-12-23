@@ -24,6 +24,7 @@
   // adds the title's other artwork, unselected. With nothing new, everything
   // is listed and selected.
   const serverIds = isBoth ? ['plex', 'silo'] : [target];
+  const NAMES = { plex: 'Plex', silo: 'Silo' };
   const onlyNew = newSaves.list(mediaType, item.id, serverIds).length > 0;
 
   let phase = $state(onlyNew ? 'scanning' : 'configure'); // configure | scanning | select | uploading | done
@@ -36,27 +37,52 @@
   let siloTitle = $state(''); // Silo's name for the matched item
   let plexMatches = $state([]); // matched Plex items, e.g. "Catching Dust (2023)"
 
-  // "Search Plex as": a title / year used only for the Plex lookup, for when
-  // Plex's metadata disagrees with TMDB (e.g. 2023 vs 2024). The asset
-  // folder is still found from the TMDB title and year. Offered after a
-  // not-found scan, or on request. Not kept beyond this dialog.
-  let showOverride = $state(false);
-  let searchTitle = $state('');
-  let searchYear = $state('');
+  // "Search Plex as" / "Search Silo as": a title / year used only to find the
+  // title on that server, for when its metadata disagrees with TMDB (e.g.
+  // 2023 vs 2024). Each server has its own, as they can disagree differently.
+  // The asset folder is still found from the TMDB title and year. Offered
+  // after a not-found scan, or on request. Not kept beyond this dialog.
   const tmdbYear = $derived(String(item.year ?? ''));
-  const canOverride = $derived(!isSilo && mediaType !== 'collection');
+  const canOverride = $derived(mediaType !== 'collection');
+  // missing: not found by the latest scan; missed: not found by TMDB id at
+  // some point since the dialog opened.
+  let overrides = $state({
+    plex: { show: false, title: '', year: '', missing: false, missed: false },
+    silo: { show: false, title: '', year: '', missing: false, missed: false }
+  });
 
-  function openOverride() {
-    if (!showOverride) { searchTitle = item.title; searchYear = tmdbYear; }
-    showOverride = true;
+  function openOverride(server) {
+    const o = overrides[server];
+    if (!o.show) { o.title = item.title; o.year = tmdbYear; }
+    o.show = true;
   }
-  function resetOverride() { searchTitle = item.title; searchYear = tmdbYear; }
+  function resetOverride(server) {
+    overrides[server].title = item.title;
+    overrides[server].year = tmdbYear;
+  }
+  const changed = (o) => o.show && (o.title.trim() !== item.title || o.year.trim() !== tmdbYear);
+  // Silo is searched by TMDB id first, so once that has failed the TMDB title
+  // and year are worth searching for as they are.
+  const overrideFor = (server) => {
+    const o = overrides[server];
+    return serverIds.includes(server) && (changed(o) || (server === 'silo' && o.show && o.missed));
+  };
+  const overrideFields = (server) => (overrideFor(server)
+    ? { searchTitle: overrides[server].title.trim(), searchYear: overrides[server].year.trim() } : {});
+  const yearInvalid = (o) => o.show && o.year.trim() !== '' && !/^\d{4}$/.test(o.year.trim());
+  const titleInvalid = (o) => o.show && o.title.trim() === '';
+  const overrideInvalid = $derived(serverIds.some((s) => yearInvalid(overrides[s]) || titleInvalid(overrides[s])));
+  const overriding = $derived(serverIds.filter(overrideFor));
+  const missedOn = $derived(canOverride ? serverIds.filter((s) => overrides[s].missing) : []);
 
-  const overrideActive = $derived(
-    showOverride && (searchTitle.trim() !== item.title || searchYear.trim() !== tmdbYear)
-  );
-  const yearInvalid = $derived(showOverride && searchYear.trim() !== '' && !/^\d{4}$/.test(searchYear.trim()));
-  const titleInvalid = $derived(showOverride && searchTitle.trim() === '');
+  // A scan's answer for one server: a title it could not find opens the
+  // fields to search it with other values.
+  function noteMiss(server, err) {
+    const missing = err?.status === 422 && new RegExp(`^Not found in ${NAMES[server]}`).test(err.message ?? '');
+    overrides[server].missing = missing;
+    if (missing) overrides[server].missed = true;
+    if (missing && canOverride) openOverride(server);
+  }
 
   // "Also update the 4K library" starts from the "Always update 4K library"
   // setting; the user can still untick it for this update.
@@ -105,7 +131,6 @@
 
   // ---- Artwork just saved ------------------------------------------------
   const serverOf = (t) => (isSilo || t.server === 'silo' ? 'silo' : 'plex');
-  const NAMES = { plex: 'Plex', silo: 'Silo' };
   let fresh = $state([]);      // newSaves entries when the scan ran
   let showAll = $state(false);
   let unsent = $state([]);     // "Plex: S02E07.jpg ..." for saves with no place there
@@ -183,13 +208,15 @@
     try {
       const siloScan = () => api.siloScan({
         tmdbId: item.id, title: item.title, year: item.year || '', mediaType,
-        collectionKind: isCollection ? collectionKind : null
+        collectionKind: isCollection ? collectionKind : null,
+        ...overrideFields('silo')
       });
       const res = isBoth
         ? await scanBoth(siloScan, with4K)
         : isSilo
         ? await siloScan()
         : await plexScanRequest(with4K);
+      if (!isBoth) noteMiss(target, null);
       scannedAt = Date.now();
       tasks = res.tasks;
       assetFolder = res.assetFolder;
@@ -209,6 +236,8 @@
         selected = Object.fromEntries(tasks.map((t) => [t.taskId, true]));
       }
       if (tasks.length === 0) {
+        // With Update Servers, say what went wrong on the other server.
+        if (res.failures?.length) error = res.failures.join(' ');
         toasts.info('No uploadable assets found in that folder.');
         phase = 'configure';
       } else {
@@ -217,8 +246,9 @@
     } catch (e) {
       error = e.message;
       phase = 'configure';
-      // Title / year mismatch with Plex: offer to search with other values.
-      if (canOverride && e.status === 422 && /^Not found in Plex/.test(e.plexMessage ?? e.message ?? '')) openOverride();
+      // Title / year mismatch: offer to search with other values. (scanBoth
+      // has already done so for each server.)
+      if (!isBoth) noteMiss(target, e);
     }
   }
 
@@ -227,19 +257,15 @@
   // other's artwork to send; its error is shown as a warning.
   async function scanBoth(siloScan, with4K) {
     const [p, s] = await Promise.allSettled([plexScanRequest(with4K), siloScan()]);
+    noteMiss('plex', p.reason);
+    noteMiss('silo', s.reason);
     if (p.status === 'rejected' && s.status === 'rejected') {
-      const err = new Error(`Plex: ${p.reason.message} Silo: ${s.reason.message}`);
-      err.status = p.reason.status;
-      err.plexMessage = p.reason.message;
-      throw err;
+      throw new Error(`Plex: ${p.reason.message} Silo: ${s.reason.message}`);
     }
     const plex = p.status === 'fulfilled' ? p.value : null;
     const silo = s.status === 'fulfilled' ? s.value : null;
     const warn = [];
-    if (!plex) {
-      warn.push(`Plex: ${p.reason.message}`);
-      if (canOverride && p.reason.status === 422 && /^Not found in Plex/.test(p.reason.message ?? '')) openOverride();
-    }
+    if (!plex) warn.push(`Plex: ${p.reason.message}`);
     if (!silo) warn.push(`Silo: ${s.reason.message}`);
     return {
       tasks: [...(plex?.tasks ?? []), ...(silo?.tasks ?? []).map((t) => ({ ...t, server: 'silo' }))],
@@ -260,7 +286,7 @@
       mediaType,
       collectionKind: isCollection ? collectionKind : null,
       uhd: with4K,
-      ...(overrideActive ? { searchTitle: searchTitle.trim(), searchYear: searchYear.trim() } : {})
+      ...overrideFields('plex')
     });
   }
 
@@ -278,7 +304,7 @@
     if (!isDefaultEnter(e)) return;
     if (phase === 'configure') {
       e.preventDefault();
-      if (!titleInvalid && !yearInvalid) runScan();
+      if (!overrideInvalid) runScan();
     } else if (phase === 'select') {
       e.preventDefault();
       if (selectedCount > 0) runUpload();
@@ -577,33 +603,35 @@
         {/if}
 
         {#if canOverride}
-          {#if showOverride}
+          {#each serverIds.filter((s) => overrides[s].show) as s (s)}
+            {@const o = overrides[s]}
             <fieldset class="override">
-              <legend>Search Plex as</legend>
+              <legend>Search {NAMES[s]} as</legend>
               <p class="help">
-                Plex may list this title under a different name or year. These
-                values are only used to find it in Plex; the asset folder is
+                {NAMES[s]} may list this title under a different name or year. These
+                values are only used to find it in {NAMES[s]}; the asset folder is
                 still <span class="folder-name">{item.title}{tmdbYear ? ` (${tmdbYear})` : ''}</span>.
                 Leave the year empty to search without one.
               </p>
               <div class="override-row">
                 <label class="o-title">
                   <span>Title</span>
-                  <input class="input" class:invalid={titleInvalid} bind:value={searchTitle} />
+                  <input class="input" class:invalid={titleInvalid(o)} bind:value={o.title} />
                 </label>
                 <label class="o-year">
                   <span>Year</span>
-                  <input class="input" class:invalid={yearInvalid} bind:value={searchYear} inputmode="numeric" maxlength="4"
+                  <input class="input" class:invalid={yearInvalid(o)} bind:value={o.year} inputmode="numeric" maxlength="4"
                     placeholder="Any" />
                 </label>
               </div>
-              {#if overrideActive}
-                <button type="button" class="link" onclick={resetOverride}>Reset to TMDB values</button>
+              {#if changed(o)}
+                <button type="button" class="link" onclick={() => resetOverride(s)}>Reset to TMDB values</button>
               {/if}
             </fieldset>
-          {:else}
-            <button type="button" class="link" onclick={openOverride}>Search Plex with a different title or year…</button>
-          {/if}
+          {/each}
+          {#each serverIds.filter((s) => !overrides[s].show) as s (s)}
+            <button type="button" class="link" onclick={() => openOverride(s)}>Search {NAMES[s]} with a different title or year…</button>
+          {/each}
         {/if}
 
         {#if !isSilo}
@@ -615,8 +643,8 @@
 
         <div class="m-actions">
           <button class="btn" onclick={() => onClose?.()}>Cancel <kbd>Esc</kbd></button>
-          <button class="btn btn-primary" disabled={titleInvalid || yearInvalid} onclick={() => runScan()}>
-            {overrideActive ? 'Search Plex & scan' : 'Scan assets'} <kbd>↵</kbd>
+          <button class="btn btn-primary" disabled={overrideInvalid} onclick={() => runScan()}>
+            {overriding.length ? `Search ${overriding.map((s) => NAMES[s]).join(' and ')} & scan` : 'Scan assets'} <kbd>↵</kbd>
           </button>
         </div>
       {:else if phase === 'scanning'}
@@ -624,13 +652,18 @@
       {:else if phase === 'select'}
         <div class="muted folder">Folder: {assetFolder}</div>
         {#if siloTitle}
-          <div class="muted folder">Silo item: {siloTitle}</div>
+          <div class="muted folder">Silo item: <span class:matched-override={overrideFor('silo')}>{siloTitle}</span></div>
         {/if}
         {#each plexMatches as m}
-          <div class="muted folder">Plex item: <span class:matched-override={overrideActive}>{m}</span></div>
+          <div class="muted folder">Plex item: <span class:matched-override={overrideFor('plex')}>{m}</span></div>
         {/each}
         {#each warnings as w}
           <div class="warn">{w}</div>
+        {/each}
+        {#each missedOn as s (s)}
+          <button type="button" class="link" onclick={() => (phase = 'configure')}>
+            Search {NAMES[s]} with a different title or year…
+          </button>
         {/each}
         {#each unsent as u}
           <div class="warn">{u}</div>

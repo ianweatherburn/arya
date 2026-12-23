@@ -150,6 +150,12 @@ With both servers set up, the grid joins their titles:
 - If one server can't be reached, the other's titles are still shown.
 - Silo doesn't list season counts or a show's resolution, so those are missing for shows that only Silo has.
 
+The grid refreshes itself when it is older than the **Refresh interval** in Settings, 120 minutes unless you change it.
+The ↻ button refreshes it straight away.
+
+**Back**, at the top left, returns from a title or a search to where you were, at the same place in the list. On a phone,
+swipe right. The browser's own back button works too. Tapping the logo or clearing the search box starts again from the top.
+
 Each result has a row of buttons for every artwork source, and buttons to update your servers. The folder icon
 shows the artwork already saved for that title. Tap an image to view it full screen, or use **Select** to
 delete files.
@@ -184,7 +190,8 @@ with one **Update Servers** button, turn on **Combine Update Plex and Update Sil
 ![Choosing what to send to Plex and Silo](docs/images/update-servers.webp)
 
 When a movie or show poster is replaced in Plex, its `Overlay` label is removed so that Kometa adds its overlay
-again on its next run. If Plex lists a title under another name or year, you can search Plex with different values.
+again on its next run. If Plex or Silo lists a title under another name or year, you can search
+that server with different values.
 
 #### Send what you just saved
 
@@ -199,6 +206,7 @@ and with nothing new to send, everything is selected.
 
 #### Silo
 
+- Titles are found by TMDB ID, or by exact title and year if Silo has no ID for them.
 - Silo locks the artwork it receives, so a metadata refresh won't replace it.
 - Square art is not sent, because Silo has no place for it.
 - Collections take a poster and a backdrop only. The collection must already exist in Silo, imported from the same
@@ -234,7 +242,8 @@ Open Settings with the gear icon. **Save** applies the changes on every tab.
   opens its saved artwork.
 - **Saving and updates:** overwrite without asking, always include the 4K library, and combine the two update
   buttons.
-- **Library posters:** the starting order for shows, movies and collections.
+- **Library posters:** the starting order for shows, movies and collections, and the refresh interval in minutes
+  (0 turns automatic refreshing off).
 - **Full library scan:** the pauses between titles and between images.
 - **Storage:** shows your asset folder. To change it, edit `ASSET_PATH_HOST` in `.env`.
 
@@ -261,7 +270,7 @@ Matches each kind of title to a Plex library and to a folder inside your asset f
 
 <img src="docs/images/settings-advanced.webp" alt="Settings, Advanced tab" width="620">
 
-Cache sizes, how often the poster grid reads your servers again, and the log level.
+Cache sizes and the log level.
 
 ### About
 
@@ -346,7 +355,7 @@ To see the logs, run `docker compose logs -f`. To stop the app, run `docker comp
 | The password is still asked for at home | Open the app by IP address, or add its name to `TRUSTED_HOSTNAMES` |
 | "No media server is set up" in the logs | Set both values for Plex or for Silo in `.env`, then run `docker compose up -d` |
 | Update Plex or Update Silo is missing | Set both the address and the token or key for that server |
-| A title isn't found in Plex | In Update Plex, search with a different title or year |
+| A title isn't found in Plex or Silo | In the update dialog, search that server with a different title or year |
 | Plex shows no change after an update | If Plex has two copies of the title, empty the library's trash and update again |
 
 ## For developers

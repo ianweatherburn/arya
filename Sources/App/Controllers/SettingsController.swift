@@ -48,7 +48,7 @@ struct SettingsController: RouteCollection {
             gridSortTV: prefs.gridSortTV,
             gridSortMovie: prefs.gridSortMovie,
             gridSortCollection: prefs.gridSortCollection,
-            libraryCacheHours: prefs.libraryCacheHours,
+            gridRefreshMinutes: prefs.gridRefreshMinutes,
             pumURL: prefs.pumURL,
             scanTitlePause: prefs.scanTitlePause,
             scanImagePause: prefs.scanImagePause,
@@ -81,7 +81,9 @@ struct SettingsController: RouteCollection {
             gridSortTV: Self.gridSort(body.gridSortTV, allowEpisode: true) ?? current.gridSortTV,
             gridSortMovie: Self.gridSort(body.gridSortMovie, allowEpisode: false) ?? current.gridSortMovie,
             gridSortCollection: Self.gridSort(body.gridSortCollection, allowEpisode: false) ?? current.gridSortCollection,
-            libraryCacheHours: body.libraryCacheHours.map { min(max($0, 0), 720) } ?? current.libraryCacheHours,
+            gridRefreshMinutes: body.gridRefreshMinutes.map {
+                min(max($0, Preferences.gridRefreshMinutesRange.lowerBound), Preferences.gridRefreshMinutesRange.upperBound)
+            } ?? current.gridRefreshMinutes,
             pumURL: try Self.pumURL(body.pumURL) ?? current.pumURL,
             scanTitlePause: body.scanTitlePause?.clamped(to: Preferences.scanTitlePauseRange) ?? current.scanTitlePause,
             scanImagePause: body.scanImagePause?.clamped(to: Preferences.scanImagePauseRange) ?? current.scanImagePause,

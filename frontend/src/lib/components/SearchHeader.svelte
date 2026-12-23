@@ -8,7 +8,6 @@
     selectedType = $bindable('tv'),
     history = [],
     onSearch,
-    onClear,
     onSelectHistory,
     onRemoveHistory,
     onClearHistory
@@ -117,7 +116,6 @@
   function clear() {
     query = '';
     showHistory = false;
-    onClear?.();
     inputEl?.focus();
   }
 
