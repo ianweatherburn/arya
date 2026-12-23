@@ -4,6 +4,13 @@
 
 export const RELEASES = [
   {
+    version: '1.84',
+    date: 'December 2026',
+    changes: [
+      'Esc goes back from a title or a search, as it already did in the artwork galleries.'
+    ]
+  },
+  {
     version: '1.83',
     date: 'December 2026',
     changes: [

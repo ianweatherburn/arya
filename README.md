@@ -154,7 +154,7 @@ The grid refreshes itself when it is older than the **Refresh interval** in Sett
 The ↻ button refreshes it straight away.
 
 **Back**, at the top left, returns from a title or a search to where you were, at the same place in the list. On a phone,
-swipe right. The browser's own back button works too. Tapping the logo or clearing the search box starts again from the top.
+swipe right; on a computer, press **Esc**. The browser's own back button works too. Tapping the logo or clearing the search box starts again from the top.
 
 Each result has a row of buttons for every artwork source, and buttons to update your servers. The folder icon
 shows the artwork already saved for that title. Tap an image to view it full screen, or use **Select** to

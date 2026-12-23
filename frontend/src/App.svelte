@@ -191,6 +191,20 @@
     trail.back();
     syncSearch();
   }
+  // Escape goes back, as in the galleries. It belongs to whatever is on top,
+  // though, so what is open is noted before (capture) any handler closes it;
+  // otherwise one press would close a gallery and leave the title as well.
+  let escIsBack = false;
+  function onEscCapture(e) {
+    if (e.key !== 'Escape') return;
+    escIsBack = !e.repeat && !e.isComposing && !(e.target instanceof HTMLSelectElement)
+      && !covered && !dialog.open && !document.querySelector('.history, .viewer');
+  }
+  function onEsc(e) {
+    if (e.key !== 'Escape' || !escIsBack || e.defaultPrevented || !trail.depth || showGrid) return;
+    e.preventDefault();
+    goBack();
+  }
   const dialogOpen = $derived(!!(plexItem || siloItem || serversItem || showSettings || showScan || showAbout));
   const covered = $derived(dialogOpen || !!(gallery || mediuxItem || tpdbItem));
   function onPopState(e) {
@@ -292,7 +306,7 @@
   }
 </script>
 
-<svelte:window onpopstate={onPopState} />
+<svelte:window onpopstate={onPopState} onkeydowncapture={onEscCapture} onkeydown={onEsc} />
 
 <div class="app">
   <div class="topbar">
@@ -301,7 +315,7 @@
         <!-- First in the pinned bar: always in reach, and where the
              galleries have theirs. -->
         <button type="button" class="btn btn-ghost top-back" onclick={goBack}
-          title={trail.depth > 1 ? 'Back to the previous results' : 'Back to your library'}
+          title={trail.depth > 1 ? 'Back to the previous results (Esc)' : 'Back to your library (Esc)'}
           aria-label={trail.depth > 1 ? 'Back to the previous results' : 'Back to your library'}>
           <Icon name="back" size={16} /> <span class="top-back-label">Back</span>
         </button>
