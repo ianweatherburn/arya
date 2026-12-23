@@ -4,6 +4,17 @@
 
 export const RELEASES = [
   {
+    version: '1.83',
+    date: 'December 2026',
+    changes: [
+      'Back: a button at the top left returns from a title or a search to where you were, at the same place in the list. On a phone, swipe right. The browser\'s own back works too.',
+      'The library posters refresh by themselves once they are older than the new Refresh interval in Settings > General (120 minutes to start with). It replaces the "Library list" hours under Advanced.',
+      'The poster grid opens at once from the saved list and updates in the background, without moving the posters you are looking at.',
+      'A title that is not found in Silo can be searched for with a different title or year, as with Plex. In Update Servers, each server has its own.',
+      'Silo titles without a TMDB ID are found by their exact title and year.'
+    ]
+  },
+  {
     version: '1.82',
     date: 'December 2026',
     changes: [

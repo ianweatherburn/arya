@@ -75,13 +75,13 @@ curl -s -b cookies.txt "$BASE/api/plex/libraries" | jq
 | POST | `/api/tpdb/download` | Save one ThePosterDB poster under ASSET_PATH |
 | POST | `/api/tpdb/zip?name=` | Upload a ThePosterDB set ZIP (raw body, up to 1 GB) |
 | GET / POST / DELETE | `/api/tpdb/zip/:id/:index` · `/api/tpdb/zip/save` · `/api/tpdb/zip/:id` | Preview, save from, or discard an uploaded ZIP |
-| GET | `/api/library/:type[?refresh=1]` | Titles for the poster grid, from the mapped Plex libraries and from Silo. `servers` lists what was read, `warnings` what could not be |
+| GET | `/api/library/:type[?refresh=1\|cached=1]` | Titles for the poster grid, from the mapped Plex libraries and from Silo. Read again when older than `gridRefreshMinutes`; `refresh=1` always reads, `cached=1` takes a cached list of any age (`ageSeconds`). `servers` lists what was read, `warnings` what could not be |
 | GET | `/api/library-poster?src=&w=&h=` | A title's poster from Plex or Silo (`src` is an item's `thumb`) |
 | GET | `/api/tmdb/:type/:id` | One TMDB title as a search result |
 | GET | `/api/crossapp/plex-item/:ratingKey` | Type, TMDB id, title and year of a Plex item (`/?plex=` links) |
 | GET | `/api/crossapp/plex-keys/:type/:tmdbId` | A title's ratingKeys in the standard and 4K libraries (Check files) |
 | GET | `/api/silo/status` | Whether Silo is configured, and its server URL |
-| POST | `/api/silo/scan` | Find the title or collection in Silo and list the local assets to send |
+| POST | `/api/silo/scan` | Find the title or collection in Silo and list the local assets to send. Optional `searchTitle` / `searchYear` find it by name instead of TMDB id |
 | POST | `/api/silo/upload` | Send the selected assets to Silo |
 | GET | `/api/library-scan` · `/api/library-scan/:server` | Full library scan: both servers, or one server's progress (`plex` / `silo`) |
 | GET | `/api/library-scan/:server/libraries` · `/history?library=&status=&q=` | Libraries to choose from; titles scanned |

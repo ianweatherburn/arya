@@ -38,6 +38,11 @@ struct SiloScanRequest: Content {
     /// "movie" (default) or "series": which library folder to look in first
     /// for a collection's artwork.
     let collectionKind: String?
+    /// Optional title / year to find a movie or show in Silo by, instead of
+    /// its TMDB id. The asset folder is still found from title / year.
+    /// searchYear "" means any year.
+    let searchTitle: String?
+    let searchYear: String?
 }
 
 struct SiloTaskDTO: Content {
@@ -133,11 +138,34 @@ struct SiloController: RouteCollection {
         let silo = state.silo
         let server = conn.siloServer
         do {
-            guard let siloItem = try await silo.findItem(
-                server: server, apiKey: key, tmdbId: body.tmdbId, isMovie: isMovie
-            ) else {
-                throw Abort(.unprocessableEntity, reason:
-                    "\(isMovie ? "Movie" : "Show") with TMDB ID \(body.tmdbId) is not in Silo's catalog.")
+            let searchTitle = (body.searchTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let siloItem: SiloService.CatalogItem
+            if searchTitle.isEmpty {
+                guard let found = try await silo.findItem(
+                    server: server, apiKey: key, tmdbId: body.tmdbId, isMovie: isMovie,
+                    title: body.title, year: body.year
+                ) else {
+                    throw Abort(.unprocessableEntity, reason:
+                        "Not found in Silo: no \(isMovie ? "movie" : "show") has TMDB ID \(body.tmdbId).")
+                }
+                siloItem = found
+            } else {
+                let searchYear = (body.searchYear ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                req.logger.info("Silo search override: '\(searchTitle)' year '\(searchYear)' for tmdb-\(body.tmdbId)")
+                let rows = try await silo.catalog(server: server, apiKey: key, isMovie: isMovie)
+                switch SiloTitleMatch.find(title: searchTitle, year: searchYear, tmdbId: body.tmdbId, in: rows) {
+                case .match(let found):
+                    siloItem = found
+                case .none(let close):
+                    let wanted = "'\(searchTitle)'" + (searchYear.isEmpty ? "" : " from \(searchYear)")
+                    let hint = close.isEmpty ? "" : " Close: \(close.joined(separator: ", "))."
+                    throw Abort(.unprocessableEntity, reason:
+                        "Not found in Silo: no \(isMovie ? "movie" : "show") titled \(wanted).\(hint)")
+                case .several(let names):
+                    throw Abort(.unprocessableEntity, reason:
+                        "Not found in Silo: more than one title fits. Enter one of these exactly: "
+                        + names.joined(separator: ", ") + ".")
+                }
             }
 
             var tasks: [SiloTaskDTO] = []
@@ -208,7 +236,7 @@ struct SiloController: RouteCollection {
             }
 
             return SiloScanResponse(tasks: tasks, assetFolder: assetFolder,
-                                    siloTitle: siloItem.title ?? body.title, warnings: warnings)
+                                    siloTitle: siloItem.displayName, warnings: warnings)
         } catch let error as SiloService.SiloError {
             throw Abort(.badGateway, reason: error.description)
         }

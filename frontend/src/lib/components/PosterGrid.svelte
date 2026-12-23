@@ -4,16 +4,21 @@
   //   - the titles of the mapped Plex libraries and of Silo, whichever are set
   //     up, for the selected type (Shows, Movies or Collections). A title on
   //     both, or in HD and 4K, is one poster with badges;
-  //   - the list comes from the server's cache (read again after the
-  //     "library cache hours" setting, or with the refresh button);
+  //   - the list comes from the server's cache at once, and is read again when
+  //     it is older than the "refresh interval" setting (checked every minute
+  //     while the grid is on screen) or with the refresh button. A new list
+  //     keeps the posters on screen where they are;
   //   - posters are added 90 at a time as the page scrolls near the end;
   //   - order starts at the Settings default for the type, and the picker
   //     changes it for this visit.
   // Tapping a poster calls onPick(item, type).
+  import { tick, untrack } from 'svelte';
   import { api } from '../api.js';
   import Icon from './Icon.svelte';
 
-  let { type = 'tv', defaultSorts = {}, onPick } = $props();
+  // The grid stays mounted, hidden, while a title is open, so that going back
+  // finds it as it was; active says whether it is on screen.
+  let { type = 'tv', defaultSorts = {}, refreshMinutes = 120, active = true, onPick } = $props();
 
   const PAGE = 90;
   const SORTS = {
@@ -46,23 +51,91 @@
     return sortOptions.some(([k]) => k === s) ? s : FALLBACK[type];
   });
 
-  async function load(t, refresh = false) {
+  const lastTry = {}; // per type: when the servers were last asked for the list
+  const waiting = {}; // per type: a list that arrived while the grid was hidden
+  let gridEl = $state(null);
+
+  async function load(t, mode = '') {
     if (loading[t]) return;
     loading[t] = true;
     errors[t] = null;
     try {
-      lists[t] = await api.libraryList(t, refresh);
+      const res = await api.libraryList(t, mode);
+      if (mode !== 'cached' || res.warnings?.length) lastTry[t] = Date.now();
+      // When it was read, by this device's clock.
+      res.readAt = Date.now() - res.ageSeconds * 1000;
+      if (active || !lists[t]) await show(t, res);
+      else waiting[t] = res;
     } catch (e) {
       errors[t] = e.message;
+      lastTry[t] = Date.now();
     } finally {
       loading[t] = false;
     }
+    now = Date.now();
   }
 
-  // Each type's list is read once per visit (from the server's cache).
+  // Puts a list on screen. New titles can move everything below them, so the
+  // poster last opened is held in place, or the first in view.
+  async function show(t, res) {
+    const held = t === type && active && window.scrollY > 0 ? posterInView() : null;
+    lists[t] = res;
+    if (!held) return;
+    const i = sorted.findIndex((it) => it.id === held.id);
+    if (i < 0) return;
+    rendered = Math.max(rendered, i + PAGE);
+    await tick();
+    const card = [...gridEl?.children ?? []].find((el) => el.dataset.id === held.id);
+    if (card) window.scrollBy({ top: card.getBoundingClientRect().top - held.top, behavior: 'instant' });
+  }
+
+  let lastPicked = null;
+  function posterInView() {
+    const seen = [];
+    for (const el of gridEl?.children ?? []) {
+      const { top } = el.getBoundingClientRect();
+      if (top >= window.innerHeight) break;
+      if (top >= 60) seen.push({ id: el.dataset.id, top });
+    }
+    return seen.find((c) => c.id === lastPicked) ?? seen[0] ?? null;
+  }
+
+  // The first look at each type: the cached list straight away, whatever its
+  // age; refreshIfDue then reads the servers again if it is too old.
   $effect(() => {
     const t = type;
-    if (!lists[t] && !loading[t] && !errors[t]) load(t);
+    if (!lists[t] && !loading[t] && !errors[t]) load(t, 'cached');
+  });
+
+  // After a failed read, or one that could not reach every server, the next
+  // try does not wait for the whole interval, but does not come every minute.
+  const RETRY_MS = 5 * 60000;
+  function refreshIfDue() {
+    const l = lists[type];
+    if (!active || document.hidden || !l || loading[type] || !(refreshMinutes > 0)) return;
+    const due = Date.now() - l.readAt > refreshMinutes * 60000 + 1000;
+    const incomplete = l.warnings?.length > 0;
+    const gap = due ? Math.min(RETRY_MS, refreshMinutes * 60000) : RETRY_MS;
+    if ((due || incomplete) && Date.now() - (lastTry[type] ?? 0) > gap) load(type);
+  }
+  $effect(() => {
+    now; lists[type]; refreshMinutes;
+    if (active) untrack(refreshIfDue);
+  });
+
+  // Back on screen: the page is scrolled to where it was first, then a list
+  // that arrived meanwhile is shown.
+  $effect(() => {
+    if (!active) return;
+    const timer = setTimeout(async () => {
+      for (const t of Object.keys(waiting)) {
+        const res = waiting[t];
+        delete waiting[t];
+        await show(t, res);
+      }
+      now = Date.now();
+    }, 150);
+    return () => clearTimeout(timer);
   });
 
   // A new type or order starts again at the top with one page.
@@ -120,14 +193,16 @@
   });
 
   $effect(() => {
-    const t = setInterval(() => (now = Date.now()), 60000);
-    return () => clearInterval(t);
+    const look = () => (now = Date.now());
+    const t = setInterval(look, 60000);
+    document.addEventListener('visibilitychange', look); // a phone waking up
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', look); };
   });
 
   function plural(n, one, many) { return `${n.toLocaleString()} ${n === 1 ? one : many}`; }
   function updatedAgo(at) {
     if (!at) return '';
-    const mins = Math.max(0, Math.round((now / 1000 - at) / 60));
+    const mins = Math.max(0, Math.round((now - at) / 60000));
     if (mins < 1) return 'updated just now';
     if (mins < 60) return `updated ${mins} min ago`;
     const hrs = Math.round(mins / 60);
@@ -137,7 +212,7 @@
   const countText = $derived.by(() => {
     if (!list) return '';
     const [one, many] = NOUNS[type];
-    const when = loading[type] ? 'updating…' : updatedAgo(list.cachedAt);
+    const when = loading[type] ? 'updating…' : updatedAgo(list.readAt);
     return [plural(list.items.length, one, many), when].filter(Boolean).join(' · ');
   });
 
@@ -175,12 +250,16 @@
     if (!t || e.pointerType === 'mouse' || t.scrolling) return;
     if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10 || Math.abs(window.scrollY - t.y0) > 10) return;
     e.preventDefault();
-    tapped = it.id;
+    tapped = { id: it.id, at: Date.now() };
+    lastPicked = it.id;
     onPick?.(it, type);
   }
   let tapped = null;
   function click(it) {
-    if (tapped === it.id) { tapped = null; return; } // already handled on pointerup
+    const t = tapped;
+    tapped = null;
+    if (t?.id === it.id && Date.now() - t.at < 700) return; // already handled on pointerup
+    lastPicked = it.id;
     onPick?.(it, type);
   }
 </script>
@@ -188,7 +267,7 @@
 <section class="lib">
   <div class="grid-tools">
     <span class="count tertiary" aria-live="polite"
-      title={list?.cachedAt ? `List read from ${readFrom} ${new Date(list.cachedAt * 1000).toLocaleString()}. Use ↻ to read it again.` : ''}>
+      title={list?.readAt ? `List read from ${readFrom} ${new Date(list.readAt).toLocaleString()}. Use ↻ to read it again.` : ''}>
       {countText}
     </span>
     <span class="spacer"></span>
@@ -202,7 +281,7 @@
       </select>
     </label>
     <button type="button" class="icon-btn reload" class:busy={loading[type]} disabled={loading[type]}
-      onclick={() => load(type, true)}
+      onclick={() => load(type, 'refresh')}
       title="Read the library list again" aria-label="Read the library list again">
       <Icon name="refresh" size={16} />
     </button>
@@ -222,16 +301,18 @@
   {:else if list.items.length === 0}
     <div class="empty">No {NOUNS[type][1]} in your libraries.</div>
   {:else}
-    <div class="poster-grid">
+    <div class="poster-grid" bind:this={gridEl}>
       {#each visible as it (it.id)}
-        <button type="button" class="poster-card"
+        <button type="button" class="poster-card" data-id={it.id}
           aria-label={label(it)}
           onpointerdown={down} onpointerup={(e) => up(e, it)} onpointercancel={() => (touch = null)}
           onclick={() => click(it)}>
           <div class="poster">
             <span class="poster__fallback">{it.title}</span>
             {#if it.thumb}
-              <img src={posterUrl(it.thumb)} alt="" loading="lazy" onerror={(e) => e.currentTarget.remove()} />
+              <img src={posterUrl(it.thumb)} alt="" loading="lazy"
+                onload={(e) => (e.currentTarget.style.visibility = '')}
+                onerror={(e) => (e.currentTarget.style.visibility = 'hidden')} />
             {/if}
             {#if multi}
               <span class="badges">{#each it.libs as l (l)}<span class="badge">{l}</span>{/each}</span>
@@ -275,7 +356,10 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* Posters: same sizes as Plex Unavailable Manager. */
-  .poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 12px; }
+  .poster-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 12px;
+    overflow-anchor: none; /* show() holds the scroll position itself */
+  }
   @media (min-width: 900px) {
     .poster-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
   }
