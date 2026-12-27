@@ -80,6 +80,9 @@ curl -s -b cookies.txt "$BASE/api/plex/libraries" | jq
 | GET | `/api/tmdb/:type/:id` | One TMDB title as a search result |
 | GET | `/api/crossapp/plex-item/:ratingKey` | Type, TMDB id, title and year of a Plex item (`/?plex=` links) |
 | GET | `/api/crossapp/plex-keys/:type/:tmdbId` | A title's ratingKeys in the standard and 4K libraries (Check files) |
+| GET | `/api/tags/:type/:tmdbId?title=&year=[&searchTitle=&searchYear=]` | Genres, collections and labels of a movie or show, per copy (`plex`, `plex4k`, `silo`) |
+| GET | `/api/tags/suggestions/:type` | Tags already in use on the servers |
+| POST | `/api/tags/apply` | Add and remove tags: `{"mediaType": "tv", "targets": [{"id": "plex", "itemId": "123"}], "add": {"genres": ["Foreign Language"], "collections": [], "labels": []}, "remove": {...}}` |
 | GET | `/api/silo/status` | Whether Silo is configured, and its server URL |
 | POST | `/api/silo/scan` | Find the title or collection in Silo and list the local assets to send. Optional `searchTitle` / `searchYear` find it by name instead of TMDB id |
 | POST | `/api/silo/upload` | Send the selected assets to Silo |

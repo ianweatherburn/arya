@@ -77,6 +77,13 @@ export const api = {
   plexKeys: (type, tmdbId, title, year) =>
     request(`/api/crossapp/plex-keys/${type}/${tmdbId}?title=${encodeURIComponent(title)}&year=${encodeURIComponent(year || '')}`),
 
+  // Tag editor: genres, collections and labels of a movie or show
+  tags: (type, tmdbId, { title, year, searchTitle = '', searchYear = '' }) =>
+    request(`/api/tags/${type}/${tmdbId}?title=${encodeURIComponent(title)}&year=${encodeURIComponent(year || '')}`
+      + `&searchTitle=${encodeURIComponent(searchTitle)}&searchYear=${encodeURIComponent(searchYear)}`, { cache: 'no-store' }),
+  tagSuggestions: (type) => request(`/api/tags/suggestions/${type}`, { cache: 'no-store' }),
+  tagsApply: (payload) => request('/api/tags/apply', { method: 'POST', body: JSON.stringify(payload) }),
+
   // Mediux (public API via the server; thumbnails load from img.mediux.io)
   mediuxStatus: () => request('/api/mediux/status'),
   mediuxLanguages: () => request('/api/mediux/languages'),

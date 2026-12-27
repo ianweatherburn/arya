@@ -34,6 +34,14 @@
 //    Posters         poster_url in the admin lists is a signed link that
 //                    needs no key and expires.
 //
+//    Tags            PATCH /admin/items/{id}/metadata   JSON. genres and
+//                    custom_tags replace the stored lists; locked_fields 2
+//                    keeps a refresh off the genres. Custom tags are Silo's
+//                    labels, stored in lower case.
+//                    PUT / DELETE /admin/collections/{id}/items/{item_id}
+//                    for manual collections, POST /admin/collections to
+//                    create one.
+//
 //  Silo has no square-art slot, so square art is never sent.
 //  Applying or uploading an image locks the item's artwork in Silo, so a
 //  later metadata refresh does not replace it.
@@ -188,8 +196,11 @@ final class SiloService: Sendable {
         let posterURL: String?
         let sourceURL: String?
         let createdAt: String?
+        /// "manual", "smart" or the kind of list it is synced from.
+        let collectionType: String?
 
         enum CodingKeys: String, CodingKey {
+            case collectionType = "collection_type"
             case id, title, libraryId = "library_id", libraryIds = "library_ids", itemCount = "item_count"
             case posterURL = "poster_url", sourceURL = "source_url", createdAt = "created_at"
         }
@@ -200,6 +211,9 @@ final class SiloService: Sendable {
             guard let sourceURL, sourceURL.hasPrefix(prefix) else { return nil }
             return Int(sourceURL.dropFirst(prefix.count))
         }
+
+        /// Only a manual collection takes titles by hand.
+        var isManual: Bool { collectionType == "manual" }
 
         var libraries: [String] { libraryIds?.isEmpty == false ? libraryIds! : [libraryId].compactMap { $0 } }
     }
@@ -351,6 +365,131 @@ final class SiloService: Sendable {
         if !imported.isEmpty { return imported }
         let wanted = LibraryGridMerge.collectionName(name)
         return all.filter { $0.tmdbCollectionId == nil && LibraryGridMerge.collectionName($0.title) == wanted }
+    }
+
+    // MARK: - Tags (genres, collections, custom tags)
+
+    /// A movie or series with the tags the tag editor changes.
+    struct TagItem: Sendable {
+        let contentId: String
+        let genres: [String]
+        /// nil when this Silo has no custom tags (an older version).
+        let customTags: [String]?
+        let lockedFields: [Int]
+        let libraryIds: [String]
+        /// Server collections that hold the title. Smart ones are not listed.
+        let collections: [Collection]
+
+        var tags: TagSet {
+            TagSet(genres: genres, collections: TagSet.unique(collections.map(\.title)), labels: customTags ?? [])
+        }
+    }
+
+    private struct TagRow: Decodable {
+        let contentId: String
+        let genres: [String]?
+        let libraryIds: [String]?
+        enum CodingKeys: String, CodingKey { case contentId = "content_id", genres, libraryIds = "library_ids" }
+    }
+
+    private struct TagDetail: Decodable {
+        let genres: [String]?
+        let customTags: [String]?
+        let lockedFields: [Int]?
+        enum CodingKeys: String, CodingKey { case genres, customTags = "custom_tags", lockedFields = "locked_fields" }
+    }
+
+    private struct CollectionCard: Decodable {
+        let id: String
+        let source: String?
+    }
+
+    /// MetadataField "genres" in Silo's locked_fields.
+    private static let genresLock = 2
+
+    /// `all`: every admin collection, which says which ones are manual.
+    func tagItem(server: String, apiKey: String, profileId: String, contentId: String,
+                 all: [Collection]) async throws -> TagItem? {
+        let headers = [("X-Profile-Id", profileId)]
+        let id = Self.pathSegment(contentId)
+        let page: ItemsPage<TagRow> = try await getJSON(
+            server: server, apiKey: apiKey, path: "/admin/catalog/items",
+            query: [("content_ids", contentId), ("limit", "1")])
+        guard let row = page.items.first(where: { $0.contentId == contentId }) else { return nil }
+        let detail: TagDetail = try await getJSON(
+            server: server, apiKey: apiKey, path: "/catalog/items/\(id)", headers: headers)
+        let cards: ItemsPage<CollectionCard> = try await getJSON(
+            server: server, apiKey: apiKey, path: "/catalog/items/\(id)/collections", headers: headers)
+        let ids = Set(cards.items.filter { $0.source != "user" }.map(\.id))
+        return TagItem(
+            // The row has the stored genres; the detail page may translate them.
+            contentId: contentId, genres: row.genres ?? detail.genres ?? [],
+            customTags: detail.customTags, lockedFields: detail.lockedFields ?? [],
+            libraryIds: row.libraryIds ?? [], collections: all.filter { ids.contains($0.id) })
+    }
+
+    /// Replaces the genres and/or custom tags. nil leaves a list as it is.
+    func setTags(server: String, apiKey: String, item: TagItem, genres: [String]?, customTags: [String]?) async throws {
+        var body: [String: Any] = [:]
+        if let genres {
+            body["genres"] = genres
+            body["locked_fields"] = Array(Set(item.lockedFields + [Self.genresLock])).sorted()
+        }
+        if let customTags { body["custom_tags"] = customTags }
+        guard !body.isEmpty else { return }
+        try await sendJSON(server: server, apiKey: apiKey, method: "PATCH",
+                           path: "/admin/items/\(Self.pathSegment(item.contentId))/metadata", body: body)
+    }
+
+    func addToCollection(server: String, apiKey: String, collection: Collection, contentId: String) async throws {
+        try await sendJSON(server: server, apiKey: apiKey, method: "PUT",
+                           path: Self.memberPath(collection.id, contentId),
+                           body: ["position": collection.itemCount ?? 0])
+    }
+
+    func removeFromCollection(server: String, apiKey: String, collectionId: String, contentId: String) async throws {
+        try await send(server: server, apiKey: apiKey, method: "DELETE",
+                       path: Self.memberPath(collectionId, contentId), timeout: Timeout.metadata)
+    }
+
+    func createCollection(server: String, apiKey: String, title: String, libraryIds: [String]) async throws -> Collection {
+        let data = try await sendJSON(
+            server: server, apiKey: apiKey, method: "POST", path: "/admin/collections",
+            body: ["title": title, "library_ids": libraryIds, "collection_type": "manual"])
+        do {
+            return try JSONDecoder().decode(Collection.self, from: data)
+        } catch {
+            throw SiloError.invalidResponse("/admin/collections: \(error)")
+        }
+    }
+
+    /// The tags in use, for suggestions. A list Silo does not give is empty.
+    func tagsInUse(server: String, apiKey: String, isMovie: Bool) async -> TagSet {
+        struct Filters: Decodable { let genres: [String]? }
+        struct Tag: Decodable { let tag: String }
+        guard let profile = try? await primaryProfileId(server: server, apiKey: apiKey) else { return TagSet() }
+        let headers = [("X-Profile-Id", profile)]
+        async let filters: Filters? = try? getJSON(
+            server: server, apiKey: apiKey, path: "/catalog/filters",
+            query: [("type", isMovie ? "movie" : "series"), ("skip_technical", "true")], headers: headers)
+        async let tags: ItemsPage<Tag>? = try? getJSON(
+            server: server, apiKey: apiKey, path: "/catalog/custom-tags", headers: headers)
+        async let collections = try? videoCollections(server: server, apiKey: apiKey)
+        return TagSet(genres: await filters?.genres ?? [],
+                      collections: (await collections ?? []).filter(\.isManual).map(\.title),
+                      labels: (await tags?.items ?? []).map(\.tag))
+    }
+
+    private static func memberPath(_ collectionId: String, _ contentId: String) -> String {
+        "/admin/collections/\(pathSegment(collectionId))/items/\(pathSegment(contentId))"
+    }
+
+    @discardableResult
+    private func sendJSON(server: String, apiKey: String, method: String, path: String,
+                          body: [String: Any]) async throws -> Data {
+        try await send(server: server, apiKey: apiKey, method: method, path: path,
+                       body: try JSONSerialization.data(withJSONObject: body),
+                       contentType: "application/json", timeout: Timeout.metadata).0
     }
 
     // MARK: - Lookup

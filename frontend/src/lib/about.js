@@ -4,6 +4,13 @@
 
 export const RELEASES = [
   {
+    version: '1.85',
+    date: 'December 2026',
+    changes: [
+      'Edit tags: a new button on each movie and show adds or removes genres, collections and labels in Plex, Plex 4K and Silo. It suggests tags your servers already use and remembers the ones you added last.'
+    ]
+  },
+  {
     version: '1.84',
     date: 'December 2026',
     changes: [

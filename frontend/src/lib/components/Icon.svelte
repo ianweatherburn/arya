@@ -4,7 +4,7 @@
   let { name, size = 16 } = $props();
 
   // Icons drawn as outlines rather than filled shapes.
-  const stroked = new Set(['bolt', 'alert', 'flip', 'download', 'back', 'copy', 'refresh', 'folder', 'folderOpen', 'squareChevronRight', 'pyramid', 'libraryScan', 'servers']);
+  const stroked = new Set(['bolt', 'alert', 'flip', 'download', 'back', 'copy', 'refresh', 'folder', 'folderOpen', 'squareChevronRight', 'pyramid', 'libraryScan', 'servers', 'tag']);
 
   const paths = {
     bolt: 'M13 2L4 14h7l-1 8 9-12h-7z',
@@ -32,6 +32,8 @@
     pyramid: 'M2.5 16.88a1 1 0 0 1-.32-1.43l9-13.02a1 1 0 0 1 1.64 0l9 13.01a1 1 0 0 1-.32 1.44l-8.51 4.86a2 2 0 0 1-1.98 0Z M12 2v20',
     // Scan corners around a shelf: full library scan.
     libraryScan: 'M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2 M8 8v8 M12 8v8 M15 8.3l2.2 7.6',
+    // Luggage tag (Lucide): genres, collections and labels.
+    tag: 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z M7.5 7.5h.01',
     // Circle with an exclamation mark (error notices).
     alert: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7.5v5.5 M12 16.2v.3',
     copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'

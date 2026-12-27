@@ -25,6 +25,7 @@ and title cards on TMDB, Mediux and ThePosterDB, saves them to your asset folder
 - **Save whole sets.** Save a full Mediux set, one creator's title cards for every season, or only the missing files.
 - **Update Plex and Silo** with the saved artwork, one title at a time or both servers together.
 - **Send what you just saved** straight from the artwork gallery, without picking it out of a list.
+- **Edit genres, collections and labels** of a movie or show in Plex and Silo.
 - **Scan a full library** and send the saved artwork for every title, with progress, history, cancel and resume.
 - **Works on a phone**, and can be added to the home screen.
 
@@ -213,6 +214,22 @@ and with nothing new to send, everything is selected.
   TMDB collection or with the same name. A full library scan of Silo leaves collections out.
 - Silo downloads title cards from this app. If that fails, set `SILO_CALLBACK_URL` to an address Silo can reach,
   such as `http://192.168.1.10:8080`.
+
+### Edit genres, collections and labels
+
+The tag button at the top right of a movie or show adds or removes its genres, collections and labels on your
+servers. For example, add the genre `Foreign Language` to a title.
+
+- Tick the copies to change: Plex, Plex 4K and Silo. Plex 4K starts unticked unless **Always update 4K library** is on.
+- The lists show the tags the ticked copies have now. A tag marked **Plex only** or **Silo only** is missing from the
+  others; click the mark to add it there too.
+- Suggestions come from the tags your servers already use, and the tags you added last are offered again.
+- Nothing is written until you press **Save**. The changed lists in Plex and the genres in Silo are then locked, so a
+  metadata refresh keeps your edits.
+- A collection that does not exist yet is created. Collections that Silo fills by itself (smart or synced lists) are
+  marked **auto** and can't be changed here.
+- Silo keeps labels as custom tags, in lower case. A Silo profile can be set to hide titles with certain tags.
+- If Kometa manages the same genres, collections or labels, its next run can change them again.
 
 ### Scan a full library
 
