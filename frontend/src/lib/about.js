@@ -4,6 +4,13 @@
 
 export const RELEASES = [
   {
+    version: '1.95',
+    date: 'January 2027',
+    changes: [
+      'The line at the bottom of every screen is gone. How you are signed in, and Sign out, are in Settings > General; the TMDB notice is in Settings > About.'
+    ]
+  },
+  {
     version: '1.94',
     date: 'January 2027',
     changes: [
