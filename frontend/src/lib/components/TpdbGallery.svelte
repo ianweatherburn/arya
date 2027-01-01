@@ -29,7 +29,7 @@
   import Icon from './Icon.svelte';
   import Segment from './Segment.svelte';
   import StatusMark from './StatusMark.svelte';
-  import SourceBadge from './SourceBadge.svelte';
+  import GalleryTitle from './GalleryTitle.svelte';
   import ZoomButton from './ZoomButton.svelte';
   import ImageViewer from './ImageViewer.svelte';
   import GridSkeleton from './GridSkeleton.svelte';
@@ -542,6 +542,11 @@
     onGridSizeChange?.(id);
   }
 
+  const count = $derived.by(() => {
+    const n = view === 'sets' ? setList.length : view === 'zip' ? (zip?.files.length ?? 0) : titlePosters.length;
+    const more = view !== 'zip' && hasMore ? '+' : ''; // further pages not loaded yet
+    return n ? `${n}${more} ${view === 'sets' ? 'set' : 'image'}${n === 1 && !more ? '' : 's'}` : '';
+  });
   const viewTitle = $derived(view === 'sets' ? (isShow ? 'Sets & seasons' : 'Sets') : view === 'zip' ? 'ZIP import' : 'Posters');
 
   function onWindowKeydown(e) {
@@ -577,15 +582,9 @@
       <Icon name="back" size={16} /> Back
     </button>
 
-    <div class="g-title">
-      <SourceBadge source="tpdb" href={media?.url ?? match?.searchURL ?? tpdbSearchUrl(mediaType, item.title)} title="This title on ThePosterDB">ThePosterDB</SourceBadge>
-      <span class="g-title-main">{viewTitle}</span>
-      <span class="muted"> · {item.title}{item.year ? ` (${item.year})` : ''}</span>
-      {#if media}
-        <a class="tertiary g-count ext" href={media.url} target="_blank" rel="noopener noreferrer"
-          title="This title's page on ThePosterDB">“{media.title}” ↗</a>
-      {/if}
-    </div>
+    <GalleryTitle source="tpdb" name="ThePosterDB" short="TPDb" heading={viewTitle} {item} {count}
+      href={media?.url ?? match?.searchURL ?? tpdbSearchUrl(mediaType, item.title)} page={!!media}
+      linkTitle={media ? `“${media.title}” on ThePosterDB` : 'Search ThePosterDB'} />
 
     <div class="g-controls">
       {#if mirror}
@@ -767,7 +766,8 @@
             {#if d?.author || uploader}<span class="tertiary">by {d?.author ?? uploader}</span>{/if}
             {#if pasted}<span class="lang-badge">pasted</span>{/if}
             {#if d}<span class="tertiary">{savable(all).length} for this title</span>{/if}
-            <a class="tertiary ext" href={`https://theposterdb.com/set/${id}`} target="_blank" rel="noopener noreferrer">View on ThePosterDB ↗</a>
+            <a class="tertiary ext arrow" href={`https://theposterdb.com/set/${id}`} target="_blank" rel="noopener noreferrer"
+              title="This set on ThePosterDB" aria-label="This set on ThePosterDB">↗</a>
           </div>
           {#if d && savable(all).length > 1}
             <span class="set-actions">
@@ -923,10 +923,10 @@
     border-bottom: 1px solid var(--border); background: var(--bg-elevated); flex-wrap: wrap;
   }
   .back { gap: 4px; }
-  .g-title { flex: 1; min-width: 200px; font-size: 16px; }
-  .g-title-main { font-weight: 600; }
-  .g-count { margin-left: 8px; font-size: 12px; }
-  .g-title :global(.source-badge) { margin-right: 8px; vertical-align: 2px; }
+  @media (max-width: 640px) {
+    .g-head { gap: 12px 8px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+    .back { padding-left: 4px; padding-right: 8px; }
+  }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
   .mirror-hint { color: var(--accent-text); }
@@ -971,6 +971,7 @@
   .set-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
   .ext { text-decoration: none; }
   .ext:hover { color: var(--text); }
+  .arrow { font-size: 16px; line-height: 1; padding: 8px; margin: -8px; }
   .lang-badge {
     font-size: 11px; padding: 1px 8px; border-radius: 999px;
     border: 1px solid var(--border); color: var(--text-secondary);

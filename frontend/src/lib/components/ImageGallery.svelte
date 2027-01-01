@@ -9,7 +9,7 @@
   import Icon from './Icon.svelte';
   import Segment from './Segment.svelte';
   import StatusMark from './StatusMark.svelte';
-  import SourceBadge from './SourceBadge.svelte';
+  import GalleryTitle from './GalleryTitle.svelte';
   import ZoomButton from './ZoomButton.svelte';
   import ImageViewer from './ImageViewer.svelte';
   import GridSkeleton from './GridSkeleton.svelte';
@@ -62,6 +62,7 @@
   });
   const ratio = $derived(ASPECT_RATIO[imageType]);
 
+  const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const siteUrl = $derived(tmdbUrl(mediaType, item.id, imageType));
   const siteTitle = $derived(`This title's ${tabTitle.toLowerCase()} on TMDB`);
 
@@ -194,15 +195,8 @@
       <Icon name="back" size={16} /> Back
     </button>
 
-    <div class="g-title">
-      <SourceBadge source="tmdb" href={siteUrl} title={siteTitle}>TMDB</SourceBadge>
-      <span class="g-title-main">{tabTitle}</span>
-      <span class="muted"> · {item.title}{item.year ? ` (${item.year})` : ''}</span>
-      {#if !loading && images.length > 0}
-        <span class="tertiary g-count">{images.length} {images.length === 1 ? 'image' : 'images'}</span>
-      {/if}
-      <a class="tertiary g-count ext" href={siteUrl} target="_blank" rel="noopener noreferrer" title={siteTitle}>View on TMDB ↗</a>
-    </div>
+    <GalleryTitle source="tmdb" name="TMDB" heading={tabTitle} {item} href={siteUrl} linkTitle={siteTitle}
+      count={!loading && images.length ? plural(images.length, 'image') : ''} />
 
     <div class="g-controls">
       {#if mirror}
@@ -286,12 +280,10 @@
     flex-wrap: wrap;
   }
   .back { gap: 4px; }
-  .g-title { flex: 1; min-width: 200px; font-size: 16px; }
-  .g-title-main { font-weight: 600; }
-  .g-title :global(.source-badge) { margin-right: 8px; vertical-align: 2px; }
-  .g-count { margin-left: 8px; font-size: 12px; }
-  .ext { text-decoration: none; white-space: nowrap; }
-  .ext:hover { color: var(--text); }
+  @media (max-width: 640px) {
+    .g-head { gap: 12px 8px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+    .back { padding-left: 4px; padding-right: 8px; }
+  }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
   .mirror-hint { color: var(--accent-text); }

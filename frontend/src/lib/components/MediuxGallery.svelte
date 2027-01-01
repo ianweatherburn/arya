@@ -28,7 +28,7 @@
   import Icon from './Icon.svelte';
   import Segment from './Segment.svelte';
   import StatusMark from './StatusMark.svelte';
-  import SourceBadge from './SourceBadge.svelte';
+  import GalleryTitle from './GalleryTitle.svelte';
   import ZoomButton from './ZoomButton.svelte';
   import ImageViewer from './ImageViewer.svelte';
   import GridSkeleton from './GridSkeleton.svelte';
@@ -560,6 +560,14 @@
     view = v;
   }
 
+  // What the view holds: images of a title kind, else sets or seasons.
+  const count = $derived.by(() => {
+    if (loading || !info) return '';
+    const plural = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : '');
+    if (view === 'sets') return plural(visibleSets.length, 'set');
+    if (!MEDIUX_TITLE_KINDS.includes(view)) return plural(info.seasons.length, 'season');
+    return titleArt && !titleArt.loading ? plural(artFor(titleArt.artwork, view).length, 'image') : '';
+  });
   const viewTitle = $derived(view === 'sets' ? 'Sets' : (kindOf(view)?.title ?? view));
 
   function onWindowKeydown(e) {
@@ -591,18 +599,8 @@
       <Icon name="back" size={16} /> Back
     </button>
 
-    <div class="g-title">
-      <SourceBadge source="mediux" href={mediuxUrl(mediaType, item.id)} title="This title on Mediux">Mediux</SourceBadge>
-      <span class="g-title-main">{viewTitle}</span>
-      <span class="muted"> · {item.title}{item.year ? ` (${item.year})` : ''}</span>
-      {#if !loading && sets.length > 0}
-        <span class="tertiary g-count">{sets.length} {sets.length === 1 ? 'set' : 'sets'}</span>
-      {/if}
-      {#if !loading && onMediux && info}
-        <a class="tertiary g-count ext" href={mediuxUrl(mediaType, item.id)} target="_blank" rel="noopener noreferrer"
-          title="This title on Mediux">View on Mediux ↗</a>
-      {/if}
-    </div>
+    <GalleryTitle source="mediux" name="Mediux" heading={viewTitle} {item} {count}
+      href={mediuxUrl(mediaType, item.id)} linkTitle="This title on Mediux" page={!loading && onMediux && !!info} />
 
     <div class="g-controls">
       {#if mirror}
@@ -694,7 +692,7 @@
               <span class="lang-badge" class:pref={prefRank(set.language) < preferredLanguages.length}>{langName(set.language)}</span>
               {#if st?.detail?.edition}<span class="lang-badge">{st.detail.edition}</span>{/if}
               <span class="tertiary" title="Downloads on Mediux">↓ {formatCount(set.downloadCount ?? 0)}</span>
-              <a class="tertiary ext" href={set.url} target="_blank" rel="noopener noreferrer">View on Mediux ↗</a>
+              <a class="tertiary ext arrow" href={set.url} target="_blank" rel="noopener noreferrer" title="This set on Mediux" aria-label="This set on Mediux">↗</a>
               {#if setStats && setStats.unknown === 0 && setStats.onDisk > 0}
                 <span class="disk-count" title="Files from this set already in the local store">{setStats.onDisk} of {setStats.slots} on disk</span>
               {/if}
@@ -942,9 +940,10 @@
     border-bottom: 1px solid var(--border); background: var(--bg-elevated); flex-wrap: wrap;
   }
   .back { gap: 4px; }
-  .g-title { flex: 1; min-width: 200px; font-size: 16px; }
-  .g-title-main { font-weight: 600; }
-  .g-count { margin-left: 8px; font-size: 12px; }
+  @media (max-width: 640px) {
+    .g-head { gap: 12px 8px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+    .back { padding-left: 4px; padding-right: 8px; }
+  }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
   .mirror-hint { color: var(--accent-text); }
@@ -968,7 +967,6 @@
     background: var(--bg-input); border: 1px solid var(--border); color: var(--text);
     border-radius: var(--radius-sm); padding: 3px 6px; font-size: 12px;
   }
-  .g-title :global(.source-badge) { margin-right: 8px; vertical-align: 2px; }
 
   .g-body {
     flex: 1; overflow-y: auto; padding: 20px;
@@ -987,6 +985,7 @@
   .set-name { font-size: 15px; font-weight: 600; }
   .ext { text-decoration: none; white-space: nowrap; }
   .ext:hover { color: var(--text); }
+  .arrow { font-size: 16px; line-height: 1; padding: 8px; margin: -8px; }
   .set-head .btn { gap: 6px; }
   .lang-badge {
     font-size: 11px; padding: 1px 8px; border-radius: 999px;

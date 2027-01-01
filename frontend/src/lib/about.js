@@ -4,6 +4,14 @@
 
 export const RELEASES = [
   {
+    version: '1.89',
+    date: 'January 2027',
+    changes: [
+      'On a phone, the heading of an artwork gallery is three tidy lines: the source and kind, the title, then how many there are.',
+      'Links to TMDB, Mediux and ThePosterDB in the galleries are now just an arrow.'
+    ]
+  },
+  {
     version: '1.88',
     date: 'January 2027',
     changes: [
