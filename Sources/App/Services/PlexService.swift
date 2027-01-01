@@ -4,8 +4,8 @@
 //
 //  Plex API client: fetch libraries, search for a media item (with
 //  apostrophe/colon/slash/ampersand title variants), upload
-//  poster/backdrop/logo/square-art, remove the "Overlay" label, fetch
-//  seasons/episodes, refresh metadata.
+//  poster/backdrop/logo/square-art, remove the "Overlay" label, edit
+//  genres/collections/labels, fetch seasons/episodes, refresh metadata.
 //
 //  Tokens are masked in log lines. Every request carries an explicit
 //  timeoutInterval (see Timeout below).
@@ -521,6 +521,139 @@ final class PlexService: Sendable {
             }
         }
         return nil
+    }
+
+    // MARK: - Tags (genres, collections, labels)
+
+    /// A movie or show with the tags the tag editor changes.
+    struct TagItem: Sendable {
+        let ratingKey: String
+        let sectionId: String
+        let typeValue: Int
+        let title: String
+        let year: Int?
+        /// Plex's own TMDB match, if it has one.
+        let tmdbId: String?
+        let tags: TagSet
+
+        var displayName: String {
+            guard let year, !title.hasSuffix("(\(year))") else { return title }
+            return "\(title) (\(year))"
+        }
+    }
+
+    /// The item Plex itself ties to a TMDB id, among titles containing `title`.
+    /// Needed for shows above all: their rows list no files, so searchMedia
+    /// cannot check the {tmdb-ID} and takes the first title that fits.
+    func findByTmdbGuid(
+        server: String, token: String, sectionId: String, title: String, tmdbId: Int, type: MediaType
+    ) async throws -> String? {
+        let rows = try await metadataRows(
+            server: server, token: token, path: "/library/sections/\(sectionId)/all",
+            query: [("type", String(plexTypeValue(for: type))), ("title", title), ("includeGuids", "1")])
+        return rows.first { Self.tmdbGuid(of: $0) == String(tmdbId) }.flatMap(Self.ratingKey(of:))
+    }
+
+    /// The one title with exactly this name. Plex's own title filter also
+    /// accepts longer names: "Bang" finds "Big Bang Story". `year` "" = any.
+    func findByExactTitle(
+        server: String, token: String, sectionId: String, title: String, year: String, type: MediaType
+    ) async throws -> String? {
+        var query = [("type", String(plexTypeValue(for: type))), ("title", title)]
+        if !year.isEmpty { query.append(("year", year)) }
+        let rows = try await metadataRows(
+            server: server, token: token, path: "/library/sections/\(sectionId)/all", query: query)
+        let exact = rows.filter { TagSet.key($0["title"] as? String ?? "") == TagSet.key(title) }
+        return exact.count == 1 ? Self.ratingKey(of: exact[0]) : nil
+    }
+
+    func tagItem(server: String, token: String, ratingKey: String) async throws -> TagItem? {
+        guard let item = try await metadataRows(
+            server: server, token: token, path: "/library/metadata/\(ratingKey)", query: []).first,
+              let title = item["title"] as? String,
+              let type = item["type"] as? String, let typeValue = plexTypeValue(forRawType: type),
+              let section = Self.int(item["librarySectionID"]) else { return nil }
+        func names(_ key: String) -> [String] {
+            (item[key] as? [[String: Any]] ?? []).compactMap { $0["tag"] as? String }
+        }
+        return TagItem(
+            ratingKey: ratingKey, sectionId: String(section), typeValue: typeValue, title: title,
+            year: Self.int(item["year"]), tmdbId: Self.tmdbGuid(of: item),
+            tags: TagSet(genres: names("Genre"), collections: names("Collection"), labels: names("Label")))
+    }
+
+    /// Writes the item's complete new list for each kind of tag that changes,
+    /// and names the removed ones, as Plex Web does. Each changed field is
+    /// locked so a metadata refresh keeps the edit. Plex creates a collection
+    /// that does not exist yet.
+    func editTags(server: String, token: String, item: TagItem, add: TagSet, remove: TagSet) async throws {
+        var query: [(String, String)] = []
+        for kind in TagKind.allCases {
+            let change = TagChange(current: item.tags[kind], add: add[kind], remove: remove[kind])
+            guard !change.isEmpty else { continue }
+            let field = kind.rawValue
+            query.append(("\(field).locked", "1"))
+            for (i, tag) in change.result.enumerated() { query.append(("\(field)[\(i)].tag.tag", tag)) }
+            if !change.removed.isEmpty {
+                // A comma-separated list, so each name is encoded on its own first.
+                query.append(("\(field)[].tag.tag-",
+                              change.removed.map(\.percentEncodedQueryValue).joined(separator: ",")))
+            }
+        }
+        guard !query.isEmpty else { return }
+        let url = try tagURL(server: server, token: token, path: "/library/sections/\(item.sectionId)/all",
+                             query: [("type", String(item.typeValue)), ("id", item.ratingKey)] + query)
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.timeoutInterval = Timeout.mutation
+        let (_, response) = try await URLSession.shared.asyncData(for: request)
+        try Self.validate(response, action: "tag update")
+        debug("Updated tags of ratingKey \(item.ratingKey)")
+    }
+
+    /// The tags in use in a library section, for suggestions.
+    func tagsInUse(server: String, token: String, sectionId: String, type: MediaType) async -> TagSet {
+        let section = "/library/sections/\(sectionId)"
+        let typeQuery = [("type", String(plexTypeValue(for: type)))]
+        async let genres = try? metadataRows(server: server, token: token, path: "\(section)/genre", query: typeQuery)
+        async let labels = try? metadataRows(server: server, token: token, path: "\(section)/label", query: typeQuery)
+        async let collections = try? metadataRows(server: server, token: token, path: "\(section)/collections", query: [])
+        func titles(_ rows: [[String: Any]]?) -> [String] {
+            // A title cannot be put into a smart collection.
+            (rows ?? []).filter { Self.bool($0["smart"]) != true }.compactMap { $0["title"] as? String }
+        }
+        return TagSet(genres: titles(await genres), collections: titles(await collections), labels: titles(await labels))
+    }
+
+    private func tagURL(server: String, token: String, path: String, query: [(String, String)]) throws -> URL {
+        var base = normalizedServerURL(server)
+        while base.hasSuffix("/") { base.removeLast() }
+        let pairs = (query + [("X-Plex-Token", token)]).map {
+            "\($0.0.percentEncodedQueryValue)=\($0.1.percentEncodedQueryValue)"
+        }
+        guard let url = URL(string: base + path + "?" + pairs.joined(separator: "&")) else { throw URLError(.badURL) }
+        return url
+    }
+
+    /// The Metadata or Directory rows of a Plex answer.
+    private func metadataRows(
+        server: String, token: String, path: String, query: [(String, String)]
+    ) async throws -> [[String: Any]] {
+        var request = URLRequest(url: try tagURL(server: server, token: token, path: path, query: query))
+        request.timeoutInterval = Timeout.metadata
+        request.addValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.asyncData(for: request)
+        try Self.validate(response, action: "tag lookup")
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let container = json["MediaContainer"] as? [String: Any] else {
+            throw URLError(.cannotParseResponse)
+        }
+        return (container["Metadata"] ?? container["Directory"]) as? [[String: Any]] ?? []
+    }
+
+    private static func tmdbGuid(of item: [String: Any]) -> String? {
+        let ids = (item["Guid"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        return ids.first { $0.hasPrefix("tmdb://") }.map { String($0.dropFirst("tmdb://".count)) }
     }
 
     // MARK: - Item details

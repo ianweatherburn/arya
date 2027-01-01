@@ -14,9 +14,11 @@ enum Constants {
             static let imageURL = "https://image.tmdb.org/t/p"
             static let languages = ["en"]
         }
-        enum Flip {
-            // JPEG re-encode quality used when flipping. 0.0...1.0
-            static let quality = 0.6
+        enum Images {
+            /// JPEG quality (1...100) whenever a saved image has to be
+            /// re-encoded: flipped, or converted to .jpg. An image saved as
+            /// it is keeps its original bytes.
+            static let jpegQuality = 85
         }
         enum Plex {
             static let librarySection = "/library/sections"

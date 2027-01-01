@@ -26,6 +26,7 @@
     GRID_SIZES, MEDIUX_KINDS, MEDIUX_TITLE_KINDS, mediuxColumnCount, mediuxImage, mediuxLanguageName
   } from '../constants.js';
   import Icon from './Icon.svelte';
+  import FlipButton from './FlipButton.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
   import NewSavesBar from './NewSavesBar.svelte';
   import { diskSlots, slotOf, slotKey } from '../stores/diskSlots.svelte.js';
@@ -355,7 +356,16 @@
   // Queue group keys are scoped to this title.
   const groupKey = (key) => `${mediaType}:${item.id}:${key}`;
 
-  function payload(a) {
+  // Flip: mirrors the one image that is clicked next (see FlipButton). The
+  // buttons that save several images never flip.
+  let mirror = $state(false);
+  function takeFlip(e) {
+    const flip = mirror || e.altKey;
+    if (flip) mirror = false;
+    return flip;
+  }
+
+  function payload(a, flip) {
     return {
       assetId: a.id,
       ext: a.ext,
@@ -366,25 +376,28 @@
       title: item.title,
       year: item.year,
       tmdbId: item.id,
-      movieMediuxId: a.movie?.mediuxId ?? null
+      movieMediuxId: a.movie?.mediuxId ?? null,
+      flip
     };
   }
 
   // One queue item. Bulk items share the job's overwrite / keep-both answer
   // (memo) and report through the job's summary toast; a single save
   // toasts its own result.
-  function queueItem(a, bulk) {
+  function queueItem(a, bulk, flip = false) {
+    const rearm = () => { if (flip) mirror = true; };
     return {
       key: statusKey(a),
-      name: fileName(a),
+      name: `${fileName(a)}${flip ? ' (flipped)' : ''}`,
       run: async (memo) => {
         try {
-          const res = await saveWithConflictPrompt(api.mediuxDownload, payload(a), { memo: bulk ? memo : null });
-          if (!res) return 'cancelled';
+          const res = await saveWithConflictPrompt(api.mediuxDownload, payload(a, flip), { memo: bulk ? memo : null });
+          if (!res) { rearm(); return 'cancelled'; }
           disk.saved(slotFor(a), res);
-          if (!bulk) toasts.success(`${res.replaced?.length ? 'Replaced' : 'Saved'} ${res.relativePath}`);
+          if (!bulk) toasts.success(`${res.replaced?.length ? 'Replaced' : 'Saved'} ${res.relativePath}${flip ? ' (flipped)' : ''}`);
           return 'saved';
         } catch (e) {
+          rearm();
           if (!bulk) toasts.error(`Save failed: ${e.message}`);
           return 'failed';
         }
@@ -392,8 +405,8 @@
     };
   }
 
-  function saveOne(a) {
-    downloads.enqueue({ label: `Mediux · ${item.title}`, items: [queueItem(a, false)], onFinish: () => {} });
+  function saveOne(a, flip) {
+    downloads.enqueue({ label: `Mediux · ${item.title}`, items: [queueItem(a, false, flip)], onFinish: () => {} });
   }
 
   function unsaved(assets) {
@@ -562,8 +575,14 @@
     </div>
 
     <div class="g-controls">
-      <span class="tertiary save-hint pointer-only">Click an image to save it</span>
-      <span class="tertiary save-hint touch-only">Tap an image to save it · swipe right to go back</span>
+      {#if mirror}
+        <span class="save-hint mirror-hint pointer-only">Click an image to flip and save it</span>
+        <span class="save-hint mirror-hint touch-only">Tap an image to flip and save it</span>
+      {:else}
+        <span class="tertiary save-hint pointer-only">Click an image to save it · Alt-click to flip and save</span>
+        <span class="tertiary save-hint touch-only">Tap an image to save it · swipe right to go back</span>
+      {/if}
+      <FlipButton bind:active={mirror} />
       <div class="grid-size">
         {#each GRID_SIZES as gs (gs.id)}
           <button
@@ -840,11 +859,12 @@
           <div class="cell-wrap">
             <button
               class="cell"
+              class:mirrored={mirror}
               class:saved={statusOf(a) === 'saved'}
               class:failed={statusOf(a) === 'failed'}
               class:have={badges && !!diskOf(a)?.length && statusOf(a) !== 'saved'}
               disabled={statusOf(a) === 'saving' || statusOf(a) === 'queued'}
-              onclick={() => saveOne(a)}
+              onclick={(e) => saveOne(a, takeFlip(e))}
               title={cellTitle(a)}
             >
               <img
@@ -899,6 +919,10 @@
   .g-count { margin-left: 8px; font-size: 12px; }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
+  .mirror-hint { color: var(--accent); }
+  /* Preview of the flip: only the image is mirrored, not its labels. */
+  .cell.mirrored img { transform: scaleX(-1); }
+  .cell.mirrored { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
   .grid-size { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
   .gs-btn {
     background: var(--bg-elevated); border: none; border-right: 1px solid var(--border);

@@ -10,7 +10,7 @@
 // same browser cannot forge them, which matters when LAN access without a
 // password is enabled.
 
-async function request(path, options = {}) {
+async function send(path, options = {}) {
   const { headers = {}, ...rest } = options;
   const res = await fetch(path, {
     credentials: 'same-origin',
@@ -45,9 +45,52 @@ async function request(path, options = {}) {
     throw err;
   }
 
+  return res;
+}
+
+async function request(path, options) {
+  const res = await send(path, options);
   if (res.status === 204) return null;
   const text = await res.text();
   return text ? JSON.parse(text) : null;
+}
+
+// Update Plex / Update Silo: the reply is one JSON object per line, sent as
+// each image starts and finishes (see UploadProgress.swift). Calls onEvent
+// for each and returns { results, completed, failed, overlayRemoved }. If
+// the connection is cut before the last line, returns what is known so far
+// with interrupted: true (the server carries on sending by itself).
+async function upload(path, tasks, onEvent) {
+  const res = await send(path, { method: 'POST', body: JSON.stringify({ tasks }) });
+  const results = [];
+  let done = null;
+  const handle = (line) => {
+    if (!line.trim()) return;
+    const e = JSON.parse(line);
+    if (e.event === 'result') results.push(e.result);
+    if (e.event === 'done') done = e;
+    onEvent?.(e);
+  };
+  try {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let rest = '';
+    for (;;) {
+      const { value, done: ended } = await reader.read();
+      rest += ended ? decoder.decode() : decoder.decode(value, { stream: true });
+      const lines = rest.split('\n');
+      rest = lines.pop();
+      lines.forEach(handle);
+      if (ended) { handle(rest); break; }
+    }
+  } catch { /* connection lost: reported through `interrupted` */ }
+  return {
+    results,
+    completed: results.filter((r) => r.success).length,
+    failed: results.filter((r) => !r.success).length,
+    overlayRemoved: !!done?.overlayRemoved,
+    interrupted: !done
+  };
 }
 
 export const api = {
@@ -76,6 +119,13 @@ export const api = {
   plexItem: (ratingKey) => request(`/api/crossapp/plex-item/${encodeURIComponent(ratingKey)}`),
   plexKeys: (type, tmdbId, title, year) =>
     request(`/api/crossapp/plex-keys/${type}/${tmdbId}?title=${encodeURIComponent(title)}&year=${encodeURIComponent(year || '')}`),
+
+  // Tag editor: genres, collections and labels of a movie or show
+  tags: (type, tmdbId, { title, year, searchTitle = '', searchYear = '' }) =>
+    request(`/api/tags/${type}/${tmdbId}?title=${encodeURIComponent(title)}&year=${encodeURIComponent(year || '')}`
+      + `&searchTitle=${encodeURIComponent(searchTitle)}&searchYear=${encodeURIComponent(searchYear)}`, { cache: 'no-store' }),
+  tagSuggestions: (type) => request(`/api/tags/suggestions/${type}`, { cache: 'no-store' }),
+  tagsApply: (payload) => request('/api/tags/apply', { method: 'POST', body: JSON.stringify(payload) }),
 
   // Mediux (public API via the server; thumbnails load from img.mediux.io)
   mediuxStatus: () => request('/api/mediux/status'),
@@ -118,15 +168,13 @@ export const api = {
   plexLibraries: () => request('/api/plex/libraries'),
   plexScan: (payload) =>
     request('/api/plex/scan', { method: 'POST', body: JSON.stringify(payload) }),
-  plexUpload: (tasks) =>
-    request('/api/plex/upload', { method: 'POST', body: JSON.stringify({ tasks }) }),
+  plexUpload: (tasks, onEvent) => upload('/api/plex/upload', tasks, onEvent),
 
   // Silo (optional when Plex is set up; hidden unless its server and API key are set)
   siloStatus: () => request('/api/silo/status', { cache: 'no-store' }),
   siloScan: (payload) =>
     request('/api/silo/scan', { method: 'POST', body: JSON.stringify(payload) }),
-  siloUpload: (tasks) =>
-    request('/api/silo/upload', { method: 'POST', body: JSON.stringify({ tasks }) }),
+  siloUpload: (tasks, onEvent) => upload('/api/silo/upload', tasks, onEvent),
   testSilo: () => request('/api/settings/test/silo', { method: 'POST', body: '{}' }),
 
   // Full library scan (server = 'plex' | 'silo'). Runs on the server.

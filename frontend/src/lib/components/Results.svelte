@@ -10,7 +10,7 @@
     results = [], mediaType, query = '', showTmdbId = false, showFirstLocal = false, mediuxEnabled = false, plexEnabled = true, siloEnabled = false, combineUpdates = false,
     tmdbEnabled = true, tpdb = { enabled: false, scrape: false, zip: false },
     localRefreshKey = 0, pumUrl = '',
-    onOpenGallery, onOpenMediux, onOpenTpdb, onPlexUpdate, onSiloUpdate, onServersUpdate
+    onOpenGallery, onOpenMediux, onOpenTpdb, onPlexUpdate, onSiloUpdate, onServersUpdate, onEditTags
   } = $props();
 
   // "Check files": open this title in Plex Unavailable Manager, which names
@@ -203,7 +203,8 @@
                 onclick={(e) => copyPart(e, item, 'year')}>{item.year}</button>
             {/if}
             <!-- Top right: Check files (Plex Unavailable Manager, when set
-                 up; not for collections), then the local artwork toggle.
+                 up; not for collections), Edit tags (not for collections
+                 either), then the local artwork toggle.
                  Green closed folder = click to show local artwork; orange
                  open folder = click to hide it. -->
             <span class="title-actions">
@@ -218,6 +219,15 @@
               >
                 {#if checking === item.id}<span class="mini-spinner"></span>{:else}<Icon name="bolt" size={14} />{/if}
               </button>
+            {/if}
+            {#if mediaType !== 'collection' && (plexEnabled || siloEnabled)}
+              <button
+                class="tag-toggle"
+                type="button"
+                aria-label="Edit genres, collections and labels"
+                title="Edit genres, collections and labels"
+                onclick={() => onEditTags?.(item)}
+              ><Icon name="tag" size={14} /></button>
             {/if}
             <button
               class="local-toggle"
@@ -385,8 +395,8 @@
   .title.copyable { font-size: 16px; font-weight: 600; color: var(--text); }
   .year.copyable { font-size: 14px; color: var(--text-tertiary); }
   .copyable:hover { text-decoration: underline; text-decoration-color: var(--text-tertiary); text-underline-offset: 3px; }
-  .copyable:focus-visible, .local-toggle:focus-visible, .pum-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* Check files + local toggle, pinned top right of the title line, 10px
+  .copyable:focus-visible, .local-toggle:focus-visible, .pum-toggle:focus-visible, .tag-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Check files + tags + local toggle, pinned top right of the title line, 10px
      apart so each is easy to hit on a phone. */
   .title-actions {
     margin-left: auto; align-self: flex-start; flex: 0 0 auto;
@@ -402,6 +412,15 @@
   }
   .pum-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); }
   .pum-toggle .mini-spinner { width: 12px; height: 12px; }
+  /* Edit tags: same size, in a colour none of its neighbours use. */
+  .tag-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 22px; padding: 0; line-height: 0; border-radius: 4px;
+    background: transparent;
+    border: 1px solid color-mix(in srgb, #b18cff 55%, transparent);
+    color: #b18cff;
+  }
+  .tag-toggle:hover { background: color-mix(in srgb, #b18cff 14%, transparent); border-color: #b18cff; }
   /* Local-artwork toggle, pinned top right of the title line. Its colour
      says what a click will do: green = show, orange = hide. */
   .local-toggle {

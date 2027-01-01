@@ -5,7 +5,8 @@
 //  GET  /api/plex/status      — { configured, server }
 //  GET  /api/plex/libraries   — list Plex libraries (drives the settings picker)
 //  POST /api/plex/scan        — resolve targets, scan assets, return task list
-//  POST /api/plex/upload      — upload the selected subset, remove Overlay label
+//  POST /api/plex/upload      — upload the selected subset, remove Overlay label;
+//                                replies image by image (see UploadProgress.swift)
 //
 
 import Vapor
@@ -97,7 +98,7 @@ struct PlexController: RouteCollection {
     // MARK: - Upload
 
     @Sendable
-    func upload(req: Request) async throws -> PlexUploadResponse {
+    func upload(req: Request) async throws -> Response {
         let state = try req.appStateOrAbort()
         let body = try req.content.decode(PlexUploadRequest.self)
 
@@ -124,21 +125,14 @@ struct PlexController: RouteCollection {
         )
         let conn = await state.connection()
         try conn.requirePlex()
-        let outcome = await service.upload(
-            server: conn.plexServer, token: conn.plexToken, tasks: candidates
-        )
-
-        let resultDTOs = outcome.results.map {
-            PlexUploadResultDTO(taskId: $0.taskId, displayName: $0.displayName,
-                                success: $0.success, error: $0.error)
+        let (tasks, logger) = (candidates, req.logger)
+        return UploadProgressResponse.make { reporter in
+            await service.upload(
+                server: conn.plexServer, token: conn.plexToken, tasks: tasks, reporter: reporter
+            )
+            let sent = await reporter.completed
+            logger.info("Update Plex: \(sent) of \(tasks.count) asset(s) sent.")
         }
-        let completed = resultDTOs.filter { $0.success }.count
-        let failed = resultDTOs.count - completed
-
-        return PlexUploadResponse(
-            results: resultDTOs, overlayRemoved: outcome.overlayRemoved,
-            completed: completed, failed: failed
-        )
     }
 
     // MARK: - Helpers

@@ -11,6 +11,7 @@
   import MediuxGallery from './lib/components/MediuxGallery.svelte';
   import TpdbGallery from './lib/components/TpdbGallery.svelte';
   import PlexUpdateModal from './lib/components/PlexUpdateModal.svelte';
+  import TagEditor from './lib/components/TagEditor.svelte';
   import Settings from './lib/components/Settings.svelte';
   import LibraryScan from './lib/components/LibraryScan.svelte';
   import AboutModal from './lib/components/AboutModal.svelte';
@@ -53,6 +54,7 @@
   let serversItem = $state(null);   // Update Servers: Plex and Silo together
   let combineUpdates = $state(false);
   let siloItem = $state(null);
+  let tagItem = $state(null);       // Edit genres, collections and labels
   // Update opened from a gallery, for the artwork just saved there.
   let newSavesUpdate = $state(null); // { item, target }
   const servers = $derived({ plexEnabled, siloEnabled, combineUpdates });
@@ -205,7 +207,7 @@
     e.preventDefault();
     goBack();
   }
-  const dialogOpen = $derived(!!(plexItem || siloItem || serversItem || showSettings || showScan || showAbout));
+  const dialogOpen = $derived(!!(plexItem || siloItem || serversItem || tagItem || showSettings || showScan || showAbout));
   const covered = $derived(dialogOpen || !!(gallery || mediuxItem || tpdbItem));
   function onPopState(e) {
     const blocked = dialogOpen;
@@ -214,7 +216,7 @@
       // Back closes the dialog, not the page under it. Settings stays: it may
       // hold unsaved changes.
       if (plexItem || serversItem) localRefreshKey++;
-      plexItem = siloItem = serversItem = null;
+      plexItem = siloItem = serversItem = tagItem = null;
       showScan = showAbout = false;
     }
   }
@@ -383,6 +385,7 @@
           onPlexUpdate={(item) => (plexItem = item)}
           onSiloUpdate={(item) => (siloItem = item)}
           onServersUpdate={(item) => (serversItem = item)}
+          onEditTags={(item) => (tagItem = item)}
         />
       {/if}
       </div>
@@ -476,6 +479,10 @@
       target="both"
       onClose={() => { serversItem = null; localRefreshKey++; }}
     />
+  {/if}
+
+  {#if tagItem}
+    <TagEditor item={tagItem} mediaType={lastSearchType} onClose={() => (tagItem = null)} />
   {/if}
 
   {#if siloItem}

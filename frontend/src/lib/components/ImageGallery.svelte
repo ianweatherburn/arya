@@ -6,6 +6,7 @@
   import { saveWithConflictPrompt } from '../saveConflict.js';
   import { GRID_SIZES, columnCount, ASPECT_RATIO } from '../constants.js';
   import Icon from './Icon.svelte';
+  import FlipButton from './FlipButton.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
   import NewSavesBar from './NewSavesBar.svelte';
   import { diskSlots } from '../stores/diskSlots.svelte.js';
@@ -183,13 +184,7 @@
         <span class="tertiary save-hint pointer-only">Click to save · Alt-click to flip and save</span>
         <span class="tertiary save-hint touch-only">Tap to save · swipe right to go back</span>
       {/if}
-      <button
-        class="mirror-btn"
-        class:active={mirror}
-        aria-pressed={mirror}
-        title={mirror ? 'Cancel flip' : 'Flip the next image you save (or Alt-click)'}
-        onclick={() => (mirror = !mirror)}
-      ><Icon name="flip" size={14} /> Flip</button>
+      <FlipButton bind:active={mirror} />
       <div class="grid-size">
         {#each GRID_SIZES as gs (gs.id)}
           <button
@@ -285,14 +280,6 @@
     font-size: 12px;
   }
   .gs-btn:last-child { border-right: none; }
-  .mirror-btn {
-    display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
-    background: var(--bg-elevated); color: var(--text-secondary);
-    border: 1px solid var(--border); border-radius: var(--radius-sm);
-    padding: 5px 10px; font-size: 12px;
-  }
-  .mirror-btn:hover { color: var(--text); }
-  .mirror-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
   .mirror-hint { color: var(--accent); }
   /* Preview of the flip: only the image is mirrored, not the size badge. */
   .cell.mirrored img { transform: scaleX(-1); }

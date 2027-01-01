@@ -41,5 +41,6 @@ func routes(_ app: Application) throws {
     try api.register(collection: SiloController())
     try api.register(collection: LibraryGridController())
     try api.register(collection: CrossAppController())
+    try api.register(collection: TagsController())
     try api.register(collection: LibraryScanController())
 }
