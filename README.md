@@ -21,7 +21,8 @@ and title cards on TMDB, Mediux and ThePosterDB, saves them to your asset folder
   on both servers, or in HD and 4K, is one poster.
 - **Search TMDB** for shows, movies and collections.
 - **Save artwork from three sources.** TMDB, Mediux and ThePosterDB can each be turned on or off.
-- **Look before you save.** Open any image large, and swipe or use the arrow keys to go through the rest.
+- **Look before you save.** Open any image large, swipe or use the arrow keys to go through the rest, and save the one
+  you like.
 - **See what you already have.** Each title lists the artwork saved on disk, and what Mediux has that you don't.
 - **Save whole sets.** Save a full Mediux set, one creator's title cards for every season, or only the missing files.
 - **Update Plex and Silo** with the saved artwork, one title at a time or both servers together.
@@ -288,7 +289,7 @@ Open Settings with the gear icon. **Save** applies the changes on every tab.
 - **Full library scan:** the pauses between titles and between images.
 - **Storage:** shows your asset folder. To change it, edit `ASSET_PATH_HOST` in `.env`.
 - **Access:** shows whether you signed in with the password or came from a trusted network without one, and this
-  device's address.
+  device's address. **Sign out** is here too.
 
 ### Connections
 
