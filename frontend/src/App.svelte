@@ -507,7 +507,7 @@
   {/if}
 
   {#if showSettings}
-    <Settings onClose={closeSettings} />
+    <Settings onClose={closeSettings} {session} />
   {/if}
 
   {#if showScan}

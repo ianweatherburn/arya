@@ -286,6 +286,8 @@ Open Settings with the gear icon. **Save** applies the changes on every tab.
   (0 turns automatic refreshing off).
 - **Full library scan:** the pauses between titles and between images.
 - **Storage:** shows your asset folder. To change it, edit `ASSET_PATH_HOST` in `.env`.
+- **Access:** shows whether you signed in with the password or came from a trusted network without one, and this
+  device's address.
 
 ### Connections
 

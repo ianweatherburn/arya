@@ -4,6 +4,14 @@
 
 export const RELEASES = [
   {
+    version: '1.94',
+    date: 'January 2027',
+    changes: [
+      'Settings > General now shows how you are signed in: with the password, or from a trusted network without one.',
+      'In Settings > Connections, Plex Unavailable Manager is now last and has a coloured name like the others.'
+    ]
+  },
+  {
     version: '1.93',
     date: 'January 2027',
     changes: [
