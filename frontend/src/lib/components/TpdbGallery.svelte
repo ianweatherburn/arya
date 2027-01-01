@@ -29,11 +29,15 @@
   import Icon from './Icon.svelte';
   import Segment from './Segment.svelte';
   import StatusMark from './StatusMark.svelte';
+  import SourceBadge from './SourceBadge.svelte';
+  import ZoomButton from './ZoomButton.svelte';
+  import ImageViewer from './ImageViewer.svelte';
   import GridSkeleton from './GridSkeleton.svelte';
   import FlipButton from './FlipButton.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
   import NewSavesBar from './NewSavesBar.svelte';
   import { diskSlots } from '../stores/diskSlots.svelte.js';
+  import { tpdbSearchUrl } from '../links.js';
   import { swipeBack, bindHistoryBack } from '../backNavigation.js';
   import { untrack } from 'svelte';
   import { viewport } from '../stores/viewport.svelte.js';
@@ -57,6 +61,28 @@
     if (!tpdb.scrape) return 'zip';
     return initialView === 'sets' ? 'sets' : 'posters';
   }));
+
+  // The image shown large over the gallery: { items, index } or null.
+  let viewing = $state(null);
+  const byUploader = (p) => (p.uploader ? `by ${p.uploader}` : '');
+  function viewLarge(list, index) {
+    viewing = {
+      index,
+      items: list.map((p) => ({
+        key: `p${p.id}`, src: api.tpdbPosterUrl(p.id), thumb: p.thumbnail, costly: true,
+        caption: p.title, sub: byUploader(p), shape: 'poster'
+      }))
+    };
+  }
+  function viewZip(files, index) {
+    viewing = {
+      index,
+      items: files.map((f) => ({
+        key: `z${f.index}`, src: api.tpdbZipPreviewUrl(zip.id, f.index, 1000), thumb: api.tpdbZipPreviewUrl(zip.id, f.index),
+        caption: f.title, sub: f.fileName, shape: 'poster'
+      }))
+    };
+  }
 
   // ---- Finding the title on ThePosterDB ------------------------------------
   let match = $state(null);       // TPDbTitleMatch
@@ -202,6 +228,23 @@
       if (!p.setId || seen.has(p.setId)) continue;
       seen.add(p.setId);
       out.push({ id: p.setId, uploader: p.uploader, cover: p, pasted: false });
+    }
+    return out;
+  });
+
+  // The poster shown beside a set, to tell the sets apart: the title's own
+  // poster, else a season's or film's. From what has been loaded already, so
+  // it costs ThePosterDB nothing; a pasted set gets one once it is opened.
+  const covers = $derived.by(() => {
+    const out = new Map();
+    const offer = (setId, p) => {
+      if (!setId || !p.thumbnail || !roleOf(p)) return;
+      const best = out.get(setId);
+      if (!best || (best.kind !== 'poster' && p.kind === 'poster')) out.set(setId, p);
+    };
+    for (const p of posters) offer(p.setId, p);
+    for (const [id, st] of Object.entries(setDetails)) {
+      for (const p of st?.detail ? [...st.detail.posters, ...st.detail.additionalPosters] : []) offer(Number(id), p);
     }
     return out;
   });
@@ -502,7 +545,7 @@
   const viewTitle = $derived(view === 'sets' ? (isShow ? 'Sets & seasons' : 'Sets') : view === 'zip' ? 'ZIP import' : 'Posters');
 
   function onWindowKeydown(e) {
-    if (covered) return;
+    if (covered || viewing) return;
     if (dialog.open) return;
     if (e.key === 'Escape') { onClose?.(); return; }
     if (e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -528,14 +571,14 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open && !covered }}>
+<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open && !covered && !viewing }}>
   <header class="g-head">
     <button class="btn btn-ghost back" onclick={() => onClose?.()}>
       <Icon name="back" size={16} /> Back
     </button>
 
     <div class="g-title">
-      <span class="source-badge tpdb">ThePosterDB</span>
+      <SourceBadge source="tpdb" href={media?.url ?? match?.searchURL ?? tpdbSearchUrl(mediaType, item.title)} title="This title on ThePosterDB">ThePosterDB</SourceBadge>
       <span class="g-title-main">{viewTitle}</span>
       <span class="muted"> · {item.title}{item.year ? ` (${item.year})` : ''}</span>
       {#if media}
@@ -629,7 +672,7 @@
       </section>
 
     {:else if matching && !match}
-      <GridSkeleton sets={view === 'sets'} {columns} label="Loading from ThePosterDB" />
+      <GridSkeleton sets={view === 'sets'} tall {columns} label="Loading from ThePosterDB" />
     {:else if matchError}
       <div class="empty-notice is-error">
         <div class="en-heading"><Icon name="alert" size={18} /> Error</div>
@@ -709,6 +752,13 @@
       {@const missProg = downloads.jobFor(groupKey(`set:${id}|missing`))}
       <section class="set" class:nested={depth > 0}>
         <div class="set-head">
+          <!-- For the pointer only: the button with the set's name does the same. -->
+          <button type="button" class="cover" tabindex="-1" aria-hidden="true" onclick={() => toggleSet(id)}>
+            {#if covers.get(id)}
+              {@const c = covers.get(id)}
+              {#key c.id}<img src={c.thumbnail} alt="" loading="lazy" use:fadeIn onerror={(e) => thumbError(e, c)} />{/key}
+            {/if}
+          </button>
           <div class="set-title">
             <button type="button" class="disclose" aria-expanded={open} onclick={() => toggleSet(id)}>
               <span class="chev" class:open><Icon name="chevron" size={16} /></span>
@@ -741,9 +791,10 @@
             <div class="tertiary inline-load err">{st.error}</div>
           {:else}
             {@const main = groupsOf(d.posters)}
+            {@const mainAll = main.groups.flatMap((g) => g.posters)}
             {#each main.groups as g (g.key)}
               <div class="group-label tertiary">{g.label}{#if g.film}<span class="film-note">each saved to its film's folder</span>{/if}</div>
-              {@render grid(g.posters, false)}
+              {@render grid(g.posters, false, mainAll)}
             {/each}
             {#if main.groups.length === 0}
               <div class="tertiary inline-load">Nothing in this set is for '{item.title}'.</div>
@@ -773,11 +824,13 @@
       </section>
     {/snippet}
 
-    {#snippet grid(list, showCredit)}
+    <!-- all: what the viewer goes through, when that is more than this grid (a whole set). -->
+    {#snippet grid(list, showCredit, all = list)}
       <div class="grid" style={`grid-template-columns: repeat(${columns}, 1fr);`}>
         {#each list as p (p.id)}
           {@const files = diskOf(p)}
           <div class="cell-wrap">
+           <div class="tile">
             <button
               class="cell"
               class:mirrored={mirror}
@@ -799,6 +852,8 @@
                 <span class="on-disk" title={`Already on disk as ${files[0].name}`}><Icon name="folder" size={11} /> On disk</span>
               {/if}
             </button>
+            <ZoomButton label={posterLabel(p)} onclick={() => viewLarge(all, all.indexOf(p))} />
+           </div>
             {#if showCredit}
               <div class="credit tertiary">
                 {#if p.uploader}by {p.uploader}{/if}
@@ -815,10 +870,11 @@
 
     {#snippet zipGrid(files, matched)}
       <div class="grid" style={`grid-template-columns: repeat(${columns}, 1fr);`}>
-        {#each files as f (f.index)}
+        {#each files as f, i (f.index)}
           {@const st = zipStatus(f)}
           {@const onDisk = matched ? zipDisk(f) : undefined}
           <div class="cell-wrap">
+           <div class="tile">
             <button
               class="cell"
               class:mirrored={mirror && matched}
@@ -837,6 +893,8 @@
                 <span class="on-disk"><Icon name="folder" size={11} /> On disk</span>
               {/if}
             </button>
+            <ZoomButton label={f.title} onclick={() => viewZip(files, i)} />
+           </div>
             <div class="credit tertiary">{matched ? zipFileName(f) : f.fileName}</div>
           </div>
         {/each}
@@ -846,6 +904,12 @@
 
   <NewSavesBar {item} {mediaType} {...servers} {onUpdate} />
 </div>
+
+{#if viewing}
+  <ImageViewer items={viewing.items} index={viewing.index} historyBack
+    onIndexChange={(i) => (viewing = { ...viewing, index: i })}
+    onClose={() => (viewing = null)} />
+{/if}
 
 <style>
   .gallery {
@@ -862,7 +926,7 @@
   .g-title { flex: 1; min-width: 200px; font-size: 16px; }
   .g-title-main { font-weight: 600; }
   .g-count { margin-left: 8px; font-size: 12px; }
-  .g-title .source-badge { margin-right: 8px; vertical-align: 2px; }
+  .g-title :global(.source-badge) { margin-right: 8px; vertical-align: 2px; }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
   .mirror-hint { color: var(--accent-text); }
@@ -900,6 +964,9 @@
   .set.more-only { background: transparent; border: none; padding: 0; }
   .set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
   .set-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+  .cover { flex: 0 0 80px; padding: 0; border: none; background: none; cursor: pointer; }
+  .cover img, .cover:empty { display: block; width: 80px; aspect-ratio: 2 / 3; border-radius: 6px; object-fit: cover; background: var(--bg-input); }
+  .cover + .set-title { flex: 1 1 200px; min-width: 0; }
   .set-name { font-size: 15px; font-weight: 600; }
   .set-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
   .ext { text-decoration: none; }
@@ -931,10 +998,11 @@
 
   .grid { display: grid; gap: 14px; }
   .cell-wrap { min-width: 0; }
+  .tile { position: relative; transition: transform 0.2s; }
   .cell {
     position: relative; width: 100%; background: transparent; border: 2px solid transparent;
     border-radius: 10px; padding: 0; cursor: pointer; overflow: hidden;
-    transition: transform 0.2s, border-color 0.2s;
+    transition: border-color 0.2s;
     touch-action: manipulation;
   }
   .cell.saved { border-color: var(--success); }
@@ -952,15 +1020,16 @@
   }
   .credit .link { font-size: 11px; margin-left: 2px; }
   .label {
-    position: absolute; left: 6px; right: 6px; bottom: 6px;
+    position: absolute; left: 6px; right: max(20%, 34px); bottom: 8px; /* clear of the magnifying glass */
     background: rgba(0,0,0,0.72); color: #fff; font-size: 11px; font-weight: 500;
     padding: 3px 7px; border-radius: 6px; text-align: left;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     opacity: 0; transition: opacity 0.2s;
   }
   @media (hover: hover) {
-    .cell:hover:not(.other) { transform: scale(1.03); border-color: rgba(255,255,255,0.3); }
-    .cell:hover .label { opacity: 1; }
+    .tile:hover:not(:has(.other)) { transform: scale(1.03); }
+    .tile:hover .cell:not(.other) { border-color: rgba(255,255,255,0.3); }
+    .tile:hover .label { opacity: 1; }
   }
   .cell:active:not(.saved):not(.failed):not(.other) { border-color: var(--accent); }
   .touch-only { display: none; }
@@ -1002,6 +1071,8 @@
     .g-body { padding: 12px max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
     .grid { gap: 8px; }
     .set { padding: 12px 10px 14px; }
+    .cover { flex-basis: 64px; }
+    .cover img, .cover:empty { width: 64px; }
     .paste { margin-left: 0; flex-basis: 100%; }
   }
 </style>

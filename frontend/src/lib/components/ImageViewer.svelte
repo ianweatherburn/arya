@@ -1,5 +1,14 @@
 <script>
-  // Near-full-screen viewer for on-disk images, inside the page (no new tab).
+  // Near-full-screen viewer, inside the page (no new tab), for images on disk
+  // and for the galleries' images before they are saved.
+  //
+  // items, one of:
+  //   { file, shape, caption }   an image on disk (LocalAssets' file)
+  //   { key, src, thumb, fallbacks, caption, sub, shape, costly }
+  //       thumb       shown until src has loaded
+  //       fallbacks   other addresses, tried in order when src fails
+  //       costly      load only what is stayed on, and not the neighbours:
+  //                   ThePosterDB is asked for one image a second at most
   //
   // Navigation within the section it was opened from (`items`):
   //   - touch: swipe left / right
@@ -17,21 +26,47 @@
   // tile on phones, reopening the viewer there. swallowGhostClick() blocks
   // that one click.
   import { fly } from 'svelte/transition';
+  import { untrack } from 'svelte';
   import { api } from '../api.js';
+  import { bindHistoryBack } from '../backNavigation.js';
   import Icon from './Icon.svelte';
   import { modalFocus } from '../modalFocus.js';
 
-  let { items, index = 0, onIndexChange, onClose } = $props();
+  // historyBack: the browser's own back closes the viewer (over a gallery,
+  // where it would otherwise close the gallery).
+  let { items, index = 0, historyBack = false, onIndexChange, onClose } = $props();
+  $effect(() => { if (historyBack) return untrack(() => bindHistoryBack(() => onClose?.())); });
 
-  const current = $derived(items[index]);
+  const asItem = (it) => (!it?.file ? it : {
+    key: it.file.path, src: api.localFileUrl(it.file), shape: it.shape, caption: it.caption, alt: it.file.name,
+    sub: `${it.file.name}${it.file.size ? ` · ${sizeLabel(it.file.size)}` : ''}${it.file.selected ? ' · used by Update Plex' : ''}`
+  });
+  const current = $derived(asItem(items[index]));
   const hasPrev = $derived(index > 0);
   const hasNext = $derived(index < items.length - 1);
 
   // Direction of the last move, so the incoming image slides in from the
   // side the user swiped towards.
   let direction = $state(0);
-  let loaded = $state({}); // path -> true once the full image has loaded
+  let loaded = $state({}); // key -> true once the full image has loaded
   let failed = $state({});
+  let attempt = $state({}); // key -> how many addresses have failed
+
+  const address = $derived([current.src, ...(current.fallbacks ?? [])][attempt[current.key] ?? 0]);
+  function onError(it) {
+    const next = (attempt[it.key] ?? 0) + 1;
+    if (next <= (it.fallbacks?.length ?? 0)) attempt = { ...attempt, [it.key]: next };
+    else failed = { ...failed, [it.key]: true };
+  }
+
+  // A costly image is asked for once it has been on screen for a moment.
+  let stayedOn = $state(null); // key
+  $effect(() => {
+    const { key, costly } = current;
+    const timer = setTimeout(() => (stayedOn = key), costly ? 350 : 0);
+    return () => clearTimeout(timer);
+  });
+  const wanted = $derived(!current.costly || loaded[current.key] || stayedOn === current.key);
 
   // Live horizontal drag offset, so the image follows the finger / mouse.
   let dragX = $state(0);
@@ -50,7 +85,8 @@
   // Preload the neighbours so swiping feels instant.
   $effect(() => {
     for (const i of [index - 1, index + 1]) {
-      if (items[i]) { const img = new Image(); img.src = api.localFileUrl(items[i].file); }
+      const it = asItem(items[i]);
+      if (it && !it.costly) new Image().src = it.src;
     }
   });
 
@@ -245,25 +281,28 @@
   </button>
 
   <div class="stage">
-    {#key current.file.path}
+    {#key current.key}
+      {@const it = current}
       <div
         class="slide"
-        class:logo={current.shape === 'logo'}
+        class:logo={it.shape === 'logo'}
         class:dragging
         style:transform={`translateX(${dragX}px)`}
         in:fly={{ x: direction * 60, duration: 180 }}
       >
-        {#if !loaded[current.file.path] && !failed[current.file.path]}<div class="spinner"></div>{/if}
-        {#if failed[current.file.path]}
-          <span class="muted">Could not load this image.</span>
-        {:else}
+        {#if !loaded[it.key]}
+          {#if it.thumb}<img class="thumb" src={it.thumb} alt="" draggable="false" />{/if}
+          {#if !failed[it.key]}<div class="spinner"></div>
+          {:else}<span class="problem" class:over={it.thumb}>Could not load {it.thumb ? 'the large version of ' : ''}this image.</span>{/if}
+        {/if}
+        {#if !failed[it.key] && wanted}
           <img
-            src={api.localFileUrl(current.file)}
-            alt={current.file.name}
+            src={address}
+            alt={it.alt ?? it.caption}
             draggable="false"
-            class:hidden={!loaded[current.file.path]}
-            onload={() => (loaded = { ...loaded, [current.file.path]: true })}
-            onerror={() => (failed = { ...failed, [current.file.path]: true })}
+            class:hidden={!loaded[it.key]}
+            onload={() => (loaded = { ...loaded, [it.key]: true })}
+            onerror={() => onError(it)}
           />
         {/if}
       </div>
@@ -287,7 +326,7 @@
       {#if items.length > 1}<span class="counter">{index + 1} / {items.length}</span>{/if}
     </span>
     <span class="cap-sub">
-      {current.file.name}{current.file.size ? ` · ${sizeLabel(current.file.size)}` : ''}{current.file.selected ? ' · used by Update Plex' : ''}
+      {current.sub ?? ''}
     </span>
     <span class="cap-hint">
       {items.length > 1 ? 'Swipe or use the arrows to browse' : 'Tap the image or × to close'}
@@ -340,6 +379,11 @@
     background-position: 0 0, 0 10px, 10px -10px, -10px 0;
   }
   .hidden { visibility: hidden; position: absolute; }
+  /* The gallery's small version, enlarged, until the large one is there. */
+  .slide .thumb { width: 100%; height: 100%; box-shadow: none; opacity: 0.55; }
+  .slide .spinner { position: absolute; width: 32px; height: 32px; }
+  .problem { color: var(--text-secondary); }
+  .problem.over { position: absolute; padding: 6px 12px; border-radius: 6px; background: rgba(0,0,0,0.78); color: #fff; }
 
   .close {
     position: absolute; z-index: 3;

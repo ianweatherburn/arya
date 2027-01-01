@@ -3,6 +3,8 @@
   import { fadeIn } from '../fadeIn.js';
   import Icon from './Icon.svelte';
   import Segment from './Segment.svelte';
+  import SourceBadge from './SourceBadge.svelte';
+  import { tmdbUrl, mediuxUrl, tpdbSearchUrl, openOnTpdb } from '../links.js';
   import LocalAssets from './LocalAssets.svelte';
   import { toasts } from '../stores/toast.svelte.js';
   import { sortResults, SORT_MODES } from '../sortResults.js';
@@ -249,7 +251,7 @@
            <div class="sources">
           {#if tmdbEnabled}
           <div class="source-row">
-            <span class="source-badge tmdb">TMDB</span>
+            <SourceBadge source="tmdb" href={tmdbUrl(mediaType, item.id, 'poster')} title="This title's artwork on TMDB">TMDB</SourceBadge>
             <div class="actions">
               <button class="btn" onclick={() => onOpenGallery?.(item, 'poster')}>Posters</button>
               <button class="btn" onclick={() => onOpenGallery?.(item, 'backdrop')}>Backdrops</button>
@@ -263,7 +265,7 @@
 
           {#if mediuxEnabled}
           <div class="source-row">
-              <span class="source-badge mediux">Mediux</span>
+              <SourceBadge source="mediux" href={mediuxUrl(mediaType, item.id)} title="This title on Mediux">Mediux</SourceBadge>
               <div class="actions">
                 {#each mediuxButtons as b (b.kind)}
                   <button
@@ -279,7 +281,8 @@
 
           {#if tpdb.enabled && tpdbButtons.length}
           <div class="source-row">
-              <span class="source-badge tpdb">TPDb</span>
+              <SourceBadge source="tpdb" href={tpdbSearchUrl(mediaType, item.title)} title="This title on ThePosterDB"
+                onclick={tpdb.scrape ? (e) => openOnTpdb(e, mediaType, item) : undefined}>TPDb</SourceBadge>
               <div class="actions">
                 {#each tpdbButtons as b (b.view)}
                   <button class="btn" title={b.title} onclick={() => onOpenTpdb?.(item, b.view)}
@@ -433,7 +436,7 @@
     overflow: hidden;
   }
   .source-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-  .source-row .source-badge { flex: 0 0 auto; }
+  .source-row :global(.source-badge) { flex: 0 0 auto; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; flex: 1; }
   .button-area { display: flex; gap: 10px; align-items: flex-start; }
   .sources { flex: 1; min-width: 0; }

@@ -263,7 +263,7 @@ final class MediuxService: Sendable {
     }
 
     /// `images.areas.assets.jpg` in /config (ETag-cached).
-    private func jpgCopiesOffered() async throws -> Bool {
+    func jpgCopiesOffered() async throws -> Bool {
         let config: MX.Config = try await getJSON("/config")
         return config.images?.areas?["assets"]?.jpg ?? false
     }

@@ -5,6 +5,7 @@
   import StatusMark from './StatusMark.svelte';
   import { modalFocus } from '../modalFocus.js';
   import ImageViewer from './ImageViewer.svelte';
+  import FolderPath from './FolderPath.svelte';
   import { dialog } from '../stores/dialog.svelte.js';
   import { isDefaultEnter } from '../dialogKeys.js';
   import { newSaves, samePath } from '../stores/newSaves.svelte.js';
@@ -728,7 +729,7 @@
       {:else if phase === 'scanning'}
         <div class="center"><div class="spinner"></div><span class="muted">Scanning…</span></div>
       {:else if phase === 'select'}
-        <div class="muted folder">Folder: {assetFolder}</div>
+        <div class="muted folder"><span>Folder:</span> <FolderPath path={assetFolder} {mediaType} /></div>
         {#if siloTitle}
           <div class="muted folder">Silo item: <span class:matched-override={overrideFor('silo')}>{siloTitle}</span></div>
         {/if}

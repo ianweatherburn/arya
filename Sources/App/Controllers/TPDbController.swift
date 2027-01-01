@@ -12,6 +12,7 @@
 //    GET    /api/tpdb/set/:setId                  a set, its additional posters and sets
 //    GET    /api/tpdb/resolve?url=                what a pasted ThePosterDB address is
 //    GET    /api/tpdb/thumb?url=                  thumbnail proxy (images.theposterdb.com only)
+//    GET    /api/tpdb/poster/:posterId            one full-size poster, to look at before saving
 //    POST   /api/tpdb/download                    save one poster under ASSET_PATH
 //    POST   /api/tpdb/zip?name=                   upload a ThePosterDB set ZIP (raw body)
 //    GET    /api/tpdb/zip/:zipId/:index           preview of one file in an upload
@@ -101,6 +102,7 @@ struct TPDbController: RouteCollection {
         tpdb.get("set", ":setId", use: set)
         tpdb.get("resolve", use: resolve)
         tpdb.get("thumb", use: thumb)
+        tpdb.get("poster", ":posterId", use: poster)
         tpdb.post("download", use: download)
         // Streamed to disk: set ZIPs can be hundreds of MB.
         tpdb.on(.POST, "zip", body: .stream, use: zipUpload)
@@ -212,6 +214,18 @@ struct TPDbController: RouteCollection {
             throw Abort(.badRequest, reason: "Missing url.")
         }
         let data = try await Self.run { try await state.tpdb.thumbnail(url: url) }
+        return Self.imageResponse(data, maxAge: 86_400)
+    }
+
+    /// The original, as saving it would fetch. Kept by the browser for a day,
+    /// so looking again does not ask ThePosterDB again.
+    @Sendable
+    func poster(req: Request) async throws -> Response {
+        let state = try req.appStateOrAbort()
+        guard let posterId = req.parameters.get("posterId", as: Int.self), posterId > 0 else {
+            throw Abort(.badRequest, reason: "Invalid poster id.")
+        }
+        let data = try await Self.run { try await state.tpdb.original(posterId: posterId) }
         return Self.imageResponse(data, maxAge: 86_400)
     }
 

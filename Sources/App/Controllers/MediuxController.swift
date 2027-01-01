@@ -48,6 +48,8 @@ struct MediuxTitleDTO: Content {
     /// false when Mediux has no public record for this TMDB id.
     let onMediux: Bool
     let info: MediuxTitleInfo?
+    /// Whether Mediux offers JPG copies, which the image viewer uses.
+    var jpgCopies: Bool = false
 }
 
 struct MediuxArtworkDTO: Content {
@@ -122,7 +124,8 @@ struct MediuxController: RouteCollection {
         let (mediaType, tmdbId) = try Self.typeAndId(req)
         do {
             let info = try await state.mediux.titleInfo(MediuxFamily(mediaType), tmdbId: tmdbId)
-            return MediuxTitleDTO(tmdbId: tmdbId, mediaType: mediaType.rawValue, onMediux: true, info: info)
+            let jpg = (try? await state.mediux.jpgCopiesOffered()) ?? false
+            return MediuxTitleDTO(tmdbId: tmdbId, mediaType: mediaType.rawValue, onMediux: true, info: info, jpgCopies: jpg)
         } catch MediuxError.notOnMediux {
             return MediuxTitleDTO(tmdbId: tmdbId, mediaType: mediaType.rawValue, onMediux: false, info: nil)
         } catch let error as MediuxError {

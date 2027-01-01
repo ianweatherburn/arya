@@ -10,6 +10,7 @@
   import Icon from './Icon.svelte';
   import Collapsible from './Collapsible.svelte';
   import ImageViewer from './ImageViewer.svelte';
+  import FolderPath from './FolderPath.svelte';
   import { dialog } from '../stores/dialog.svelte.js';
   import { toasts } from '../stores/toast.svelte.js';
 
@@ -294,7 +295,7 @@
   <div class="bar">
     <span class="folder tertiary" title={data?.folder ?? ''}>
       {#if data}
-        {data.found ? '' : 'No local folder yet · '}{data.folder}
+        {data.found ? '' : 'No local folder yet · '}<FolderPath path={data.folder} {mediaType} />
       {:else}
         Local artwork
       {/if}

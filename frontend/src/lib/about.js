@@ -4,6 +4,16 @@
 
 export const RELEASES = [
   {
+    version: '1.88',
+    date: 'January 2027',
+    changes: [
+      'Look before you save: the magnifying glass on each gallery image shows it large, with swipe and arrow keys to go through the rest.',
+      'ThePosterDB sets show a poster, so you can see which one is worth opening.',
+      'The TMDB, Mediux and TPDb logos beside a title open it on their websites.',
+      'The {tmdb-ID} in a folder name opens the title on TMDB, and the TMDB and Mediux galleries link to their websites in the heading.'
+    ]
+  },
+  {
     version: '1.87',
     date: 'January 2027',
     changes: [

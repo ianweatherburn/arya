@@ -9,11 +9,15 @@
   import Icon from './Icon.svelte';
   import Segment from './Segment.svelte';
   import StatusMark from './StatusMark.svelte';
+  import SourceBadge from './SourceBadge.svelte';
+  import ZoomButton from './ZoomButton.svelte';
+  import ImageViewer from './ImageViewer.svelte';
   import GridSkeleton from './GridSkeleton.svelte';
   import FlipButton from './FlipButton.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
   import NewSavesBar from './NewSavesBar.svelte';
   import { diskSlots } from '../stores/diskSlots.svelte.js';
+  import { tmdbUrl } from '../links.js';
   import { swipeBack, bindHistoryBack } from '../backNavigation.js';
   import { untrack } from 'svelte';
   import { viewport } from '../stores/viewport.svelte.js';
@@ -58,6 +62,9 @@
   });
   const ratio = $derived(ASPECT_RATIO[imageType]);
 
+  const siteUrl = $derived(tmdbUrl(mediaType, item.id, imageType));
+  const siteTitle = $derived(`This title's ${tabTitle.toLowerCase()} on TMDB`);
+
   const tabTitle = $derived(
     imageType === 'poster' ? 'Posters' : imageType === 'backdrop' ? 'Backdrops' : 'Logos'
   );
@@ -90,7 +97,7 @@
   }
 
   function onWindowKeydown(e) {
-    if (covered) return;
+    if (covered || viewing) return;
     if (dialog.open) return; // the choice dialog owns the keyboard
     if (e.key === 'Escape') { onClose?.(); return; }
     // Control + 1..4 sets grid size (faithful to desktop).
@@ -105,6 +112,22 @@
   // saving; the next save flips and then the toggle turns itself off. A
   // cancelled or failed save leaves it on so the user can try again.
   let mirror = $state(false);
+
+  // The image shown large over the gallery: { items, index } or null.
+  let viewing = $state(null);
+  function view(index) {
+    viewing = {
+      index,
+      items: images.map((im) => ({
+        key: im.filePath, shape: imageType,
+        // Logos are drawn as PNGs of any size; w500 is TMDB's own largest.
+        src: api.thumbUrl(im.filePath, imageType === 'backdrop' ? 'w1280' : imageType === 'logo' ? 'w500' : 'w780'),
+        fallbacks: [api.thumbUrl(im.filePath, 'original')],
+        thumb: api.thumbUrl(im.filePath, thumbSize),
+        caption: tabTitle.slice(0, -1), sub: `${im.width}×${im.height}`
+      }))
+    };
+  }
 
   // Saves run in the app-wide download queue, so a run of taps is saved in
   // order, the progress panel shows it, and it carries on after this
@@ -165,19 +188,20 @@
 
 <svelte:window onkeydown={onWindowKeydown} bind:innerWidth />
 
-<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open && !covered }}>
+<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open && !covered && !viewing }}>
   <header class="g-head">
     <button class="btn btn-ghost back" onclick={() => onClose?.()}>
       <Icon name="back" size={16} /> Back
     </button>
 
     <div class="g-title">
-      <span class="source-badge tmdb">TMDB</span>
+      <SourceBadge source="tmdb" href={siteUrl} title={siteTitle}>TMDB</SourceBadge>
       <span class="g-title-main">{tabTitle}</span>
       <span class="muted"> · {item.title}{item.year ? ` (${item.year})` : ''}</span>
       {#if !loading && images.length > 0}
         <span class="tertiary g-count">{images.length} {images.length === 1 ? 'image' : 'images'}</span>
       {/if}
+      <a class="tertiary g-count ext" href={siteUrl} target="_blank" rel="noopener noreferrer" title={siteTitle}>View on TMDB ↗</a>
     </div>
 
     <div class="g-controls">
@@ -204,7 +228,8 @@
     {:else}
       <OnDiskStrip files={disk.files({ kind: imageType })} noun={imageType} />
       <div class="grid" style={`grid-template-columns: repeat(${columns}, 1fr);`}>
-        {#each images as image (image.filePath)}
+        {#each images as image, i (image.filePath)}
+        <div class="tile">
           <button
             class="cell"
             class:mirrored={mirror}
@@ -221,6 +246,8 @@
             <span class="badge">{image.width}×{image.height}</span>
             {#if statusOf(image)}<StatusMark tile status={statusOf(image)} />{/if}
           </button>
+          <ZoomButton label={`${tabTitle.slice(0, -1).toLowerCase()} ${i + 1}`} onclick={() => view(i)} />
+        </div>
         {/each}
       </div>
     {/if}
@@ -228,6 +255,12 @@
 
   <NewSavesBar {item} {mediaType} {...servers} {onUpdate} />
 </div>
+
+{#if viewing}
+  <ImageViewer items={viewing.items} index={viewing.index} historyBack
+    onIndexChange={(i) => (viewing = { ...viewing, index: i })}
+    onClose={() => (viewing = null)} />
+{/if}
 
 <style>
   .gallery {
@@ -255,8 +288,10 @@
   .back { gap: 4px; }
   .g-title { flex: 1; min-width: 200px; font-size: 16px; }
   .g-title-main { font-weight: 600; }
-  .g-title .source-badge { margin-right: 8px; vertical-align: 2px; }
+  .g-title :global(.source-badge) { margin-right: 8px; vertical-align: 2px; }
   .g-count { margin-left: 8px; font-size: 12px; }
+  .ext { text-decoration: none; white-space: nowrap; }
+  .ext:hover { color: var(--text); }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
   .mirror-hint { color: var(--accent-text); }
@@ -272,15 +307,17 @@
   .center { display: flex; align-items: center; justify-content: center; height: 60vh; }
 
   .grid { display: grid; gap: 16px; }
+  .tile { position: relative; min-width: 0; transition: transform 0.2s; }
   .cell {
     position: relative;
+    width: 100%;
     touch-action: manipulation;
     background: transparent;
     border: 2px solid transparent;
     border-radius: 10px;
     padding: 0;
     cursor: pointer;
-    transition: transform 0.2s, border-color 0.2s;
+    transition: border-color 0.2s;
     overflow: hidden;
   }
   .cell img {
@@ -293,7 +330,7 @@
   .badge {
     position: absolute;
     bottom: 8px;
-    right: 8px;
+    left: 8px;
     background: rgba(0,0,0,0.72);
     color: #fff;
     font-size: 11px;
@@ -308,8 +345,9 @@
      treat the first tap as a hover and swallow the click, so saving needed
      a second tap. */
   @media (hover: hover) {
-    .cell:hover { transform: scale(1.03); border-color: rgba(255,255,255,0.3); }
-    .cell:hover .badge { opacity: 1; }
+    .tile:hover { transform: scale(1.03); }
+    .tile:hover .cell { border-color: rgba(255,255,255,0.3); }
+    .tile:hover .badge { opacity: 1; }
   }
   .cell:active { border-color: var(--accent); }
 
