@@ -221,6 +221,7 @@
 
 <div
   class="viewer"
+  data-no-swipe-back
   role="dialog"
   aria-modal="true"
   aria-label="Image viewer"

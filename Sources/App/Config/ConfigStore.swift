@@ -75,9 +75,10 @@ struct Preferences: Codable, Sendable {
     var gridSortTV: String
     var gridSortMovie: String
     var gridSortCollection: String
-    /// How long the grid's library lists are kept before Plex is read again
-    /// (hours; 0 = read Plex every time the grid opens).
-    var libraryCacheHours: Int
+    /// "Refresh interval": minutes after which the poster grid's lists are read
+    /// from Plex and Silo again by themselves (0 = only when asked). Replaced
+    /// `libraryCacheHours`, which an older config.json may still hold.
+    var gridRefreshMinutes: Int
     /// Plex Unavailable Manager's address (e.g. http://192.168.1.10:33400).
     /// When set, movie and show results get a "Check files" link to it.
     var pumURL: String
@@ -88,6 +89,10 @@ struct Preferences: Codable, Sendable {
     /// "Combine Update Plex and Update Silo": one "Update Servers" button
     /// that scans and updates both. Off keeps the two buttons.
     var combineServerUpdates: Bool
+
+    static let defaultGridRefreshMinutes = 120
+    /// At most 30 days.
+    static let gridRefreshMinutesRange = 0...43_200
 
     static let defaultScanTitlePause = 1.0
     static let defaultScanImagePause = 0.3
@@ -112,7 +117,7 @@ struct Preferences: Codable, Sendable {
         gridSortTV: String = "episode-desc",
         gridSortMovie: String = "added-desc",
         gridSortCollection: String = "added-desc",
-        libraryCacheHours: Int = 24,
+        gridRefreshMinutes: Int = Preferences.defaultGridRefreshMinutes,
         pumURL: String = "",
         scanTitlePause: Double = Preferences.defaultScanTitlePause,
         scanImagePause: Double = Preferences.defaultScanImagePause,
@@ -133,7 +138,7 @@ struct Preferences: Codable, Sendable {
         self.gridSortTV = gridSortTV
         self.gridSortMovie = gridSortMovie
         self.gridSortCollection = gridSortCollection
-        self.libraryCacheHours = libraryCacheHours
+        self.gridRefreshMinutes = gridRefreshMinutes
         self.pumURL = pumURL
         self.scanTitlePause = scanTitlePause
         self.scanImagePause = scanImagePause
@@ -166,7 +171,8 @@ struct Preferences: Codable, Sendable {
         self.gridSortTV = try c.decodeIfPresent(String.self, forKey: .gridSortTV) ?? "episode-desc"
         self.gridSortMovie = try c.decodeIfPresent(String.self, forKey: .gridSortMovie) ?? "added-desc"
         self.gridSortCollection = try c.decodeIfPresent(String.self, forKey: .gridSortCollection) ?? "added-desc"
-        self.libraryCacheHours = try c.decodeIfPresent(Int.self, forKey: .libraryCacheHours) ?? 24
+        self.gridRefreshMinutes =
+            try c.decodeIfPresent(Int.self, forKey: .gridRefreshMinutes) ?? Preferences.defaultGridRefreshMinutes
         self.pumURL = try c.decodeIfPresent(String.self, forKey: .pumURL) ?? ""
         self.scanTitlePause =
             try c.decodeIfPresent(Double.self, forKey: .scanTitlePause) ?? Preferences.defaultScanTitlePause

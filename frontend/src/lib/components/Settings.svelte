@@ -170,12 +170,12 @@
     )
   );
   const dirtyTabs = $derived({
-    general: !!settings && ['gridSize', 'showTMDBID', 'plexShowAssetPreview', 'overwriteExistingDownloads', 'alwaysUpdate4K', 'showFirstResultLocalAssets', 'gridSortTV', 'gridSortMovie', 'gridSortCollection', 'scanTitlePause', 'scanImagePause', 'combineServerUpdates']
+    general: !!settings && ['gridSize', 'showTMDBID', 'plexShowAssetPreview', 'overwriteExistingDownloads', 'alwaysUpdate4K', 'showFirstResultLocalAssets', 'gridSortTV', 'gridSortMovie', 'gridSortCollection', 'gridRefreshMinutes', 'scanTitlePause', 'scanImagePause', 'combineServerUpdates']
       .some((k) => settings[k] !== JSON.parse(savedSettings || '{}')[k]),
     connections: ['tmdbApiKey', 'plexServer', 'plexToken', 'siloServer', 'siloApiKey'].some((k) => k in connChanges) ||
       (!!settings && ['tmdbEnabled', 'mediuxEnabled', 'mediuxLanguages', 'tpdbEnabled', 'tpdbScrapeEnabled', 'tpdbZipEnabled', 'pumURL'].some((k) => JSON.stringify(settings[k]) !== JSON.stringify(JSON.parse(savedSettings || '{}')[k]))),
     libraries: !!libraries && JSON.stringify(libraries) !== savedLibraries,
-    advanced: (!!settings && ['maxHistoryItems', 'maxCachedItems', 'cacheMultiplier', 'libraryCacheHours']
+    advanced: (!!settings && ['maxHistoryItems', 'maxCachedItems', 'cacheMultiplier']
       .some((k) => settings[k] !== JSON.parse(savedSettings || '{}')[k])) || 'logLevel' in connChanges
   });
 
@@ -204,6 +204,9 @@
   }
 
   async function save() {
+    // An emptied number box is null.
+    if (!Number.isFinite(settings.gridRefreshMinutes)) settings.gridRefreshMinutes = 120;
+    settings.gridRefreshMinutes = Math.round(settings.gridRefreshMinutes);
     saving = true;
     const changes = connChanges;
     const plexChanged = 'plexServer' in changes || 'plexToken' in changes;
@@ -468,7 +471,14 @@
                 {#each GRID_SORTS.filter(([k]) => !k.startsWith('episode-') && !k.startsWith('released-')) as [k, label] (k)}<option value={k}>{label}</option>{/each}
               </select>
             </label>
+            <label class="field">
+              <span class="label">Refresh interval (minutes)</span>
+              <input class="input" type="number" min="0" max="43200" step="1" inputmode="numeric" required
+                bind:value={settings.gridRefreshMinutes} />
+            </label>
           </div>
+          <p class="help">Posters older than the refresh interval are read from your servers again by themselves.
+            0 turns this off; the ↻ button always works.</p>
         </section>
 
         <section>
@@ -704,11 +714,6 @@
               <span class="label">Thumbnail multiplier</span>
               <input class="input" type="number" min="1" bind:value={settings.cacheMultiplier} />
               <span class="help">Thumbnails per cached item</span>
-            </label>
-            <label class="field">
-              <span class="label">Library list</span>
-              <input class="input" type="number" min="0" max="720" bind:value={settings.libraryCacheHours} />
-              <span class="help">Hours before the poster grid reads your servers again (0 = every time)</span>
             </label>
           </div>
         </section>

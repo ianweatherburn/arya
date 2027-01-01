@@ -105,6 +105,11 @@ final class SiloService: Sendable {
         enum CodingKeys: String, CodingKey {
             case contentId = "content_id", type, title, tmdbId = "tmdb_id", year
         }
+
+        /// "Title (Year)".
+        var displayName: String {
+            (title ?? contentId) + (year.map { " (\($0))" } ?? "")
+        }
     }
 
     struct Season: Decodable, Sendable {
@@ -353,7 +358,10 @@ final class SiloService: Sendable {
     /// Finds a movie or series by TMDB id. Tries the deterministic TMDB
     /// content ID first, then pages the catalog for a row whose tmdb_id
     /// matches (a library matched by TVDB or IMDb uses another ID scheme).
-    func findItem(server: String, apiKey: String, tmdbId: Int, isMovie: Bool) async throws -> CatalogItem? {
+    /// Failing that, the one title without a TMDB id that has exactly this
+    /// title and year, the same rule the poster grid joins the servers by.
+    func findItem(server: String, apiKey: String, tmdbId: Int, isMovie: Bool,
+                  title: String, year: String) async throws -> CatalogItem? {
         let kind = isMovie ? "movie" : "series"
         let direct = "\(kind)-tmdb-\(tmdbId)"
         let first: ItemsPage<CatalogItem> = try await getJSON(
@@ -364,19 +372,33 @@ final class SiloService: Sendable {
 
         logger.debug("Silo: \(direct) not found; scanning the \(kind) catalog for tmdb_id \(tmdbId).")
         let wanted = String(tmdbId)
+        let rows = try await catalog(server: server, apiKey: apiKey, isMovie: isMovie, until: { $0.tmdbId == wanted })
+        if let hit = rows.last, hit.tmdbId == wanted { return hit }
+        return SiloTitleMatch.unidentified(title: title, year: year, in: rows)
+    }
+
+    /// Every movie or series in Silo's catalog. With `until`, reading stops at
+    /// the first row it accepts, which is then the last one returned.
+    func catalog(server: String, apiKey: String, isMovie: Bool,
+                 until: (CatalogItem) -> Bool = { _ in false }) async throws -> [CatalogItem] {
+        var rows: [CatalogItem] = []
         var cursor: String?
         // 200 per page; 250 pages covers 50,000 titles.
         for _ in 0..<250 {
-            var query: [(String, String)] = [("type", kind), ("limit", "200")]
+            var query: [(String, String)] = [("type", isMovie ? "movie" : "series"), ("limit", "200")]
             if let cursor { query.append(("cursor", cursor)) }
             let page: ItemsPage<CatalogItem> = try await getJSON(
                 server: server, apiKey: apiKey, path: "/admin/catalog/items", query: query
             )
-            if let hit = page.items.first(where: { $0.tmdbId == wanted }) { return hit }
-            guard page.page?.hasMore == true, let next = page.page?.nextCursor else { return nil }
+            if let i = page.items.firstIndex(where: until) {
+                rows += page.items[...i]
+                return rows
+            }
+            rows += page.items
+            guard page.page?.hasMore == true, let next = page.page?.nextCursor else { break }
             cursor = next
         }
-        return nil
+        return rows
     }
 
     /// The key owner's primary (household parent) profile, which Silo's

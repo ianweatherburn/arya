@@ -8,7 +8,6 @@
     selectedType = $bindable('tv'),
     history = [],
     onSearch,
-    onClear,
     onSelectHistory,
     onRemoveHistory,
     onClearHistory
@@ -35,10 +34,6 @@
     if (e.key === 'ArrowDown' && history.length > 0) {
       e.preventDefault();
       showHistory = true;
-      return;
-    }
-    if (e.key === 'Escape') {
-      showHistory = false;
     }
   }
 
@@ -46,7 +41,9 @@
   //   Cmd/Ctrl+Shift+H  toggles history
   //   /                 scrolls to the top, empties the search box and puts
   //                     the cursor in it
+  //   Escape            closes the history (App.svelte handles it otherwise)
   function onWindowKeydown(e) {
+    if (e.key === 'Escape') { showHistory = false; return; }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
       e.preventDefault();
       if (history.length > 0) showHistory = !showHistory;
@@ -117,7 +114,6 @@
   function clear() {
     query = '';
     showHistory = false;
-    onClear?.();
     inputEl?.focus();
   }
 

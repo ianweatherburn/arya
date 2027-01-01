@@ -199,11 +199,12 @@ struct SettingsDTO: Content {
     var tpdbEnabled: Bool?
     var tpdbScrapeEnabled: Bool?
     var tpdbZipEnabled: Bool?
-    /// Poster grid default order per type, and library list cache hours.
+    /// Poster grid default order per type, and minutes between
+    /// automatic refreshes (0 = off).
     var gridSortTV: String?
     var gridSortMovie: String?
     var gridSortCollection: String?
-    var libraryCacheHours: Int?
+    var gridRefreshMinutes: Int?
     /// Plex Unavailable Manager's address ("" = no "Check files" link).
     var pumURL: String?
     /// Full library scan pauses, in seconds.

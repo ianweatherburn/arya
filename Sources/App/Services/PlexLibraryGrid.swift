@@ -12,8 +12,8 @@
 //    shows are matched by Plex's own guid (plex://...), collections by name.
 //  - Cached in memory and in <config dir>/library-cache-<type>.json, shared
 //    by every device and kept across restarts. Read from Plex again when
-//    asked (refresh), when older than the "library cache hours" setting
-//    (0 = every time) or when the library mapping changed.
+//    asked (refresh), when older than the "refresh interval" setting or when
+//    the library mapping changed.
 //  - Shows carry `lastEpisodeAt` / `episodeRank` for the "last episode
 //    added" order, worked out the same way as PUM: Plex lists shows in
 //    episode.addedAt order (the rank), and the newest 5000 episodes give
@@ -105,7 +105,7 @@ actor PlexLibraryGrid {
     /// The list for `type` ("tv", "movie" or "collection").
     func list(
         type: String, sections: [Section], server: String, token: String,
-        maxAgeHours: Int, refresh: Bool
+        maxAge: TimeInterval, refresh: Bool
     ) async throws -> (list: LibraryGridList, fromCache: Bool) {
         guard !server.isEmpty, !token.isEmpty else { throw LibraryGridError.notConfigured }
         guard !sections.isEmpty else { throw LibraryGridError.noLibraries(type) }
@@ -113,7 +113,7 @@ actor PlexLibraryGrid {
 
         if !refresh {
             let cached = memory[type] ?? readCache(type)
-            if let cached, isFresh(cached, sectionIds: ids, maxAgeHours: maxAgeHours) {
+            if let cached, isFresh(cached, sectionIds: ids, maxAge: maxAge) {
                 memory[type] = cached
                 return (cached, true)
             }
@@ -143,10 +143,9 @@ actor PlexLibraryGrid {
         memory.removeAll()
     }
 
-    private func isFresh(_ list: LibraryGridList, sectionIds: [String], maxAgeHours: Int) -> Bool {
+    private func isFresh(_ list: LibraryGridList, sectionIds: [String], maxAge: TimeInterval) -> Bool {
         guard list.schema == LibraryGridList.currentSchema, list.sectionIds == sectionIds else { return false }
-        guard maxAgeHours > 0 else { return false }
-        return Date().timeIntervalSince1970 - list.cachedAt < Double(maxAgeHours) * 3600
+        return Date().timeIntervalSince1970 - list.cachedAt < maxAge
     }
 
     // MARK: Cache file
