@@ -9,13 +9,19 @@
   --border: #3a3f45;
   --border-subtle: #2f343a;
   --text: #e8e8e8;
-  --text-secondary: #9aa3ab;
-  --text-tertiary: #6b747c;
-  --accent: #3b82f6;
-  --accent-hover: #2f6fd6;
+  /* Greys and the *-text / *-fill colours below all give at least 4.5:1:
+     text on --bg and --bg-elevated, and white on the fills. */
+  --text-secondary: #b0b8bf;
+  --text-tertiary: #939da6;
+  --accent: #3b82f6;            /* borders, bars and focus rings */
+  --accent-text: #6ea8ff;       /* links and blue text */
+  --accent-fill: #2563eb;       /* behind white text */
+  --accent-hover: #1d4fd0;
   --success: #2ecc71;
   --warning: #f39c12;
   --danger: #e05252;
+  --danger-text: #f08585;
+  --danger-fill: #c93c3c;
   --radius: 8px;
   --radius-sm: 6px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -47,7 +53,7 @@ input, select {
   font-size: inherit;
 }
 
-a { color: var(--accent); text-decoration: none; }
+a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 /* Buttons */
@@ -64,15 +70,15 @@ a:hover { text-decoration: underline; }
 }
 .btn:hover { background: #333941; }
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: #fff;
 }
 .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn-ghost { background: transparent; border-color: transparent; }
 .btn-ghost:hover { background: var(--bg-elevated); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-danger { color: var(--danger); }
+.btn-danger { color: var(--danger-text); }
 
 /* Artwork source badges (TMDB vs Mediux) */
 .source-badge {
@@ -90,8 +96,8 @@ a:hover { text-decoration: underline; }
 }
 .source-badge.tmdb { color: #01b4e4; }
 .source-badge.mediux { color: #e5a00d; }
-.source-badge.tpdb { color: #e86a5c; }
-.source-badge.silo { color: #4d74ff; }
+.source-badge.tpdb { color: #f08072; }
+.source-badge.silo { color: #8fa8ff; }
 
 /* Inputs */
 .input {
@@ -107,14 +113,30 @@ a:hover { text-decoration: underline; }
   border-color: var(--accent);
 }
 
+::placeholder { color: var(--text-tertiary); opacity: 1; }
+
 /* Focus visibility for keyboard users */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
+/* A dialog itself takes focus when it opens (modalFocus.js): no ring. */
+[role='dialog']:focus, [role='alertdialog']:focus { outline: none; }
+
 .muted { color: var(--text-secondary); }
 .tertiary { color: var(--text-tertiary); }
+
+/* Placeholders: GridSkeleton, and images that are still loading (fadeIn.js). */
+/* #app: these win over the background a grid gives its images. */
+#app .shimmer, #app .img-wait { background: #2a2f35; }
+#app .shimmer {
+  background: linear-gradient(100deg, #2a2f35 35%, #3a4149 50%, #2a2f35 65%) 120% 0 / 250% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer { to { background-position: -130% 0; } }
+.img-in { animation: img-in 0.3s ease-out; }
+@keyframes img-in { from { opacity: 0; } }
 
 /* Spinner */
 .spinner {
@@ -173,4 +195,5 @@ a:hover { text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  #app .shimmer { animation: none; }
 }

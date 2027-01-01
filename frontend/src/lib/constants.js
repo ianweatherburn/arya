@@ -77,7 +77,16 @@ const MEDIUX_IMG = 'https://img.mediux.io';
 export const mediuxImage = {
   thumb: (a) => `${MEDIUX_IMG}/assets/w300/${a.id}.avif`,
   placeholder: (a) => `${MEDIUX_IMG}/assets/placeholder/${a.id}.avif`,
-  original: (a) => `${MEDIUX_IMG}/assets/original/${a.id}.${a.ext}`
+  original: (a) => `${MEDIUX_IMG}/assets/original/${a.id}.${a.ext}`,
+  // To look at an image large, best first. Mediux's resized copies stop at
+  // w300 (backdrops: w1920); its JPG copies are 1000x1500 for a poster, and
+  // are only to be used while /config offers them (jpg). Logos have neither,
+  // so they use the original, which is also Mediux's own last fallback.
+  large: (a, jpg) => [
+    ...(a.kind === 'backdrop' || a.kind === 'seasonBackdrop' ? [`${MEDIUX_IMG}/assets/w1920/${a.id}.avif`] : []),
+    ...(jpg && a.kind !== 'logo' ? [`${MEDIUX_IMG}/assets/jpg/${a.id}.jpg`] : []),
+    `${MEDIUX_IMG}/assets/original/${a.id}.${a.ext}`
+  ]
 };
 
 // Mediux language codes: 'xx' means textless.

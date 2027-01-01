@@ -10,6 +10,7 @@
   import Icon from './Icon.svelte';
   import Collapsible from './Collapsible.svelte';
   import ImageViewer from './ImageViewer.svelte';
+  import FolderPath from './FolderPath.svelte';
   import { dialog } from '../stores/dialog.svelte.js';
   import { toasts } from '../stores/toast.svelte.js';
 
@@ -294,7 +295,7 @@
   <div class="bar">
     <span class="folder tertiary" title={data?.folder ?? ''}>
       {#if data}
-        {data.found ? '' : 'No local folder yet · '}{data.folder}
+        {data.found ? '' : 'No local folder yet · '}<FolderPath path={data.folder} {mediaType} />
       {:else}
         Local artwork
       {/if}
@@ -528,7 +529,7 @@
 
   .badge {
     position: absolute; top: 6px; left: 6px;
-    background: var(--accent); color: #fff;
+    background: var(--accent-fill); color: #fff;
     font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px;
   }
   .cap { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
@@ -561,7 +562,7 @@
   .mx-text { flex: 1; min-width: 0; line-height: 1.6; }
   .mx-link {
     background: none; border: none; padding: 0; font: inherit; cursor: pointer;
-    color: var(--accent); text-decoration: underline; text-underline-offset: 2px;
+    color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px;
   }
   .tile.avail { cursor: pointer; background: transparent; border: none; padding: 0; text-align: left; color: inherit; font: inherit; }
   .tile.avail .frame {
@@ -570,7 +571,7 @@
   }
   .tile.avail:hover .frame { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .avail-pill {
-    font-size: 11px; font-weight: 600; color: var(--accent);
+    font-size: 11px; font-weight: 600; color: var(--accent-text);
     border: 1px solid currentColor; border-radius: 999px; padding: 2px 8px;
   }
   .mx-season-bar {

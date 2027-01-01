@@ -1,5 +1,6 @@
 <script>
   import Icon from './Icon.svelte';
+  import Segment from './Segment.svelte';
   import HistoryDropdown from './HistoryDropdown.svelte';
   import { MEDIA_TYPES } from '../constants.js';
 
@@ -179,18 +180,7 @@
     </p>
   </div>
 
-  <div class="type-picker" role="group" aria-label="Media type">
-    {#each MEDIA_TYPES as t (t.id)}
-      <button
-        class="type-btn"
-        class:active={selectedType === t.id}
-        onclick={() => pickType(t.id)}
-      >
-        <Icon name={t.icon} size={15} />
-        <span>{t.title}</span>
-      </button>
-    {/each}
-  </div>
+  <Segment fill items={MEDIA_TYPES} value={selectedType} onChange={pickType} label="Media type" />
 </div>
 
 <style>
@@ -235,26 +225,6 @@
   .lead { cursor: pointer; }
   .hint { margin: 6px 2px 0; font-size: 12px; }
 
-  .type-picker {
-    display: flex;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    overflow: hidden;
-    height: fit-content;
-  }
-  .type-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: var(--bg-elevated);
-    border: none;
-    color: var(--text);
-    padding: 9px 14px;
-    border-right: 1px solid var(--border);
-  }
-  .type-btn:last-child { border-right: none; }
-  .type-btn:hover { background: #333941; }
-  .type-btn.active { background: var(--accent); color: #fff; }
 
   /* Keyboard shortcuts mean nothing on a touch screen. */
   @media (hover: none) and (pointer: coarse) {
@@ -269,7 +239,5 @@
     /* 16px stops iOS Safari zooming the page when the field is focused. */
     .search-input { font-size: 16px; }
     .search-field { padding: 9px 10px; }
-    .type-picker { width: 100%; }
-    .type-btn { flex: 1; justify-content: center; padding: 9px 6px; }
   }
 </style>

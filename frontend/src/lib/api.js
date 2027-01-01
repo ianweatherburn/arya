@@ -153,6 +153,8 @@ export const api = {
   tpdbThumbUrl: (url) => `/api/tpdb/thumb?url=${encodeURIComponent(url)}`,
   tpdbDownload: (payload) =>
     request('/api/tpdb/download', { method: 'POST', body: JSON.stringify(payload) }),
+  // The full-size poster, to look at large. One a second at most.
+  tpdbPosterUrl: (posterId) => `/api/tpdb/poster/${posterId}`,
   // ZIP import: the file is sent as the raw request body.
   tpdbZipUpload: (file) =>
     request(`/api/tpdb/zip?name=${encodeURIComponent(file.name)}`, {

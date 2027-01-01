@@ -72,6 +72,7 @@ curl -s -b cookies.txt "$BASE/api/plex/libraries" | jq
 | GET | `/api/tpdb/set/:setId` | A set, its additional posters and additional sets |
 | GET | `/api/tpdb/resolve?url=` | What a pasted theposterdb.com address points at |
 | GET | `/api/tpdb/thumb?url=` | Thumbnail fallback (images.theposterdb.com only) |
+| GET | `/api/tpdb/poster/:posterId` | One full-size ThePosterDB poster, to look at before saving |
 | POST | `/api/tpdb/download` | Save one ThePosterDB poster under ASSET_PATH (optional `flip`) |
 | POST | `/api/tpdb/zip?name=` | Upload a ThePosterDB set ZIP (raw body, up to 1 GB) |
 | GET / POST / DELETE | `/api/tpdb/zip/:id/:index` · `/api/tpdb/zip/save` · `/api/tpdb/zip/:id` | Preview, save from (optional `flip`), or discard an uploaded ZIP |

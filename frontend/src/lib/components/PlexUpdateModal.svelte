@@ -2,7 +2,10 @@
   import { api } from '../api.js';
   import { toasts } from '../stores/toast.svelte.js';
   import Icon from './Icon.svelte';
+  import StatusMark from './StatusMark.svelte';
+  import { modalFocus } from '../modalFocus.js';
   import ImageViewer from './ImageViewer.svelte';
+  import FolderPath from './FolderPath.svelte';
   import { dialog } from '../stores/dialog.svelte.js';
   import { isDefaultEnter } from '../dialogKeys.js';
   import { newSaves, samePath } from '../stores/newSaves.svelte.js';
@@ -143,8 +146,6 @@
   const hiddenCount = $derived(tasks.length - listed.length);
 
   onMount(() => {
-    // Enter is for this dialog, not for the button that opened it.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     if (onlyNew) {
       // The "Saved ..." notices would cover the Upload button.
       for (const t of [...toasts.items]) if (t.kind === 'success') toasts.dismiss(t.id);
@@ -443,6 +444,10 @@
   // remembered (per browser); height is not, so each step fits its content
   // again. The shorter first step is not resizable.
   const SIZE_KEY = 'plexUpdateModalWidth';
+  // How an image's upload state is shown.
+  const UPLOAD_MARK = { waiting: 'queued', uploading: 'saving', done: 'saved', failed: 'failed' };
+  const UPLOAD_LABEL = { waiting: 'Waiting', uploading: 'Uploading', done: 'Uploaded', failed: 'Failed' };
+
   let modalEl = $state(null);
   const tall = $derived(phase === 'select' || phase === 'uploading' || phase === 'done');
 
@@ -615,13 +620,13 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <div class="backdrop" role="presentation" onclick={(e) => { if (e.target.classList.contains('backdrop')) onClose?.(); }}>
-  <div class="modal" class:tall bind:this={modalEl} role="dialog" aria-modal="true">
+  <div class="modal" class:tall bind:this={modalEl} role="dialog" aria-modal="true" aria-labelledby="update-title" use:modalFocus>
     <header class="m-head">
       <div>
-        <div class="m-title">{title}</div>
+        <div class="m-title" id="update-title">{title}</div>
         <div class="muted m-sub">{item.title}{item.year ? ` (${item.year})` : ''}</div>
       </div>
-      <button class="icon-btn" onclick={() => onClose?.()} title="Close"><Icon name="close" /></button>
+      <button class="icon-btn" onclick={() => onClose?.()} title="Close" aria-label="Close"><Icon name="close" /></button>
     </header>
 
     <div class="m-body">
@@ -724,7 +729,7 @@
       {:else if phase === 'scanning'}
         <div class="center"><div class="spinner"></div><span class="muted">Scanning…</span></div>
       {:else if phase === 'select'}
-        <div class="muted folder">Folder: {assetFolder}</div>
+        <div class="muted folder"><span>Folder:</span> <FolderPath path={assetFolder} {mediaType} /></div>
         {#if siloTitle}
           <div class="muted folder">Silo item: <span class:matched-override={overrideFor('silo')}>{siloTitle}</span></div>
         {/if}
@@ -832,8 +837,8 @@
             {@const pct = Math.round((s.finished / s.total) * 100)}
             <div class="up-server">
               <div class="up-line">
-                {#if s.finished < s.total}<span class="mini-spinner"></span>
-                {:else}<span class="result-icon" class:ok={!s.failed} class:bad={s.failed > 0}><Icon name={s.failed ? 'close' : 'check'} size={14} /></span>{/if}
+                <StatusMark status={s.finished < s.total ? 'saving' : s.failed ? 'failed' : 'saved'}
+                  label={s.finished < s.total ? 'Uploading' : s.failed ? 'Finished with failures' : 'Uploaded'} />
                 <span class="up-name">{s.name}</span>
                 <span class="muted up-current">{currentLabel(s)}</span>
                 <span class="tertiary up-num">{s.done} of {s.total}</span>
@@ -869,14 +874,11 @@
                         {@const st = stateOf(t)}
                         <div class="result up-item" class:waiting={st === 'waiting'} data-state={st}>
                           <span class="up-icon">
-                            {#if st === 'uploading'}<span class="mini-spinner"></span>
-                            {:else if st === 'waiting'}<Icon name="clock" size={14} />
-                            {:else}<span class="result-icon" class:ok={st === 'done'} class:bad={st === 'failed'}>
-                              <Icon name={st === 'done' ? 'check' : 'close'} size={14} /></span>{/if}
+                            <StatusMark status={UPLOAD_MARK[st]} label={UPLOAD_LABEL[st]} />
                           </span>
                           <span class="task-name">{shortName(t)}</span>
                           {#if st === 'failed'}<span class="tertiary up-error">{progress[t.taskId].error}</span>
-                          {:else}<span class="tertiary up-state">{st === 'done' ? 'Uploaded' : st === 'uploading' ? 'Uploading…' : 'Waiting'}</span>{/if}
+                          {:else}<span class="tertiary up-state">{UPLOAD_LABEL[st]}{st === 'uploading' ? '…' : ''}</span>{/if}
                         </div>
                       {/each}
                     </div>
@@ -996,7 +998,7 @@
   .input.invalid { border-color: var(--danger); }
   .link {
     background: none; border: none; padding: 0; margin: 10px 0 0;
-    color: var(--accent); font-size: 12px; cursor: pointer;
+    color: var(--accent-text); font-size: 12px; cursor: pointer;
   }
   .link:hover { text-decoration: underline; }
   .matched-override { color: #e5a00d; }
@@ -1067,7 +1069,7 @@
   .up-note { font-size: 11px; }
   .up-item { font-size: 13px; }
   .up-item.waiting .task-name, .up-item.waiting .up-icon { opacity: 0.55; }
-  .up-icon { display: inline-flex; width: 16px; justify-content: center; flex-shrink: 0; }
+  .up-icon { display: inline-flex; width: 18px; justify-content: center; flex-shrink: 0; }
   .up-state { margin-left: auto; font-size: 12px; }
   .up-error { font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
   .done-bar {
@@ -1075,9 +1077,9 @@
     margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border-subtle);
   }
   .done-summary { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
-  .bad-text { color: var(--danger); }
+  .bad-text { color: var(--danger-text); }
   .result-icon.ok { color: var(--success); }
-  .result-icon.bad { color: var(--danger); }
+  .result-icon.bad { color: var(--danger-text); }
   /* Select all / none across every server and library. */
   .global-sel {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;

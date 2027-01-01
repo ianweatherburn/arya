@@ -6,6 +6,7 @@
   import { dialog } from '../stores/dialog.svelte.js';
   import { isDefaultEnter } from '../dialogKeys.js';
   import Icon from './Icon.svelte';
+  import { modalFocus } from '../modalFocus.js';
 
   let { onClose } = $props();
 
@@ -240,7 +241,7 @@
 {/snippet}
 
 <div class="backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="scan-title">
+  <div class="modal" role="dialog" aria-modal="true" use:modalFocus aria-labelledby="scan-title">
     <header>
       {#if view !== 'servers'}
         <button class="icon-btn" onclick={goBack} title="Back" aria-label="Back"><Icon name="back" size={18} /></button>
@@ -558,7 +559,7 @@
   .side { flex-shrink: 0; padding-top: 2px; }
   .mark { display: inline-flex; padding-top: 4px; color: var(--text-tertiary); }
   .mark.updated, .side.updated { color: var(--success); }
-  .mark.failed, .side.failed, .bad-text { color: var(--danger); }
+  .mark.failed, .side.failed, .bad-text { color: var(--danger-text); }
   .side.unchanged, .side.noArtwork { color: var(--text-tertiary); }
 
   .filters { display: flex; gap: 8px; margin: 0 0 10px; }

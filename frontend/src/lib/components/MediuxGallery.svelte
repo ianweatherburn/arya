@@ -26,10 +26,17 @@
     GRID_SIZES, MEDIUX_KINDS, MEDIUX_TITLE_KINDS, mediuxColumnCount, mediuxImage, mediuxLanguageName
   } from '../constants.js';
   import Icon from './Icon.svelte';
+  import Segment from './Segment.svelte';
+  import StatusMark from './StatusMark.svelte';
+  import GalleryTitle from './GalleryTitle.svelte';
+  import ZoomButton from './ZoomButton.svelte';
+  import ImageViewer from './ImageViewer.svelte';
+  import GridSkeleton from './GridSkeleton.svelte';
   import FlipButton from './FlipButton.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
   import NewSavesBar from './NewSavesBar.svelte';
   import { diskSlots, slotOf, slotKey } from '../stores/diskSlots.svelte.js';
+  import { mediuxUrl } from '../links.js';
   import { swipeBack, bindHistoryBack } from '../backNavigation.js';
   import { untrack } from 'svelte';
   import { viewport } from '../stores/viewport.svelte.js';
@@ -62,6 +69,24 @@
   let error = $state(null);
   let localGrid = $state(gridSize);
 
+  // The image shown large over the gallery: { items, index } or null.
+  let viewing = $state(null);
+  let jpgCopies = $state(false); // whether Mediux offers JPG copies (its /config)
+  function viewLarge(assets, index) {
+    viewing = {
+      index,
+      items: assets.map((a) => {
+        const [src, ...fallbacks] = mediuxImage.large(a, jpgCopies);
+        return {
+          key: a.id, src, fallbacks, thumb: mediuxImage.thumb(a), caption: assetLabel(a),
+          shape: a.kind === 'logo' ? 'logo' : a.kind,
+          sub: [a.creator && `by ${a.creator}`, a.language && langName(a.language),
+            a.width && a.height && `${a.width}×${a.height}`].filter(Boolean).join(' · ')
+        };
+      })
+    };
+  }
+
   // 'sets', or a MEDIUX_KINDS id for the Artwork view.
   let view = $state(untrack(() => (initialKind && initialKind !== 'all' ? initialKind : 'sets')));
   let langFilter = $state('all');
@@ -84,6 +109,7 @@
       const res = await api.mediuxTitle(mediaType, item.id);
       onMediux = res.onMediux;
       info = res.info ?? null;
+      jpgCopies = res.jpgCopies === true;
     } catch (e) {
       error = e.message;
     } finally {
@@ -534,10 +560,18 @@
     view = v;
   }
 
+  // What the view holds: images of a title kind, else sets or seasons.
+  const count = $derived.by(() => {
+    if (loading || !info) return '';
+    const plural = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : '');
+    if (view === 'sets') return plural(visibleSets.length, 'set');
+    if (!MEDIUX_TITLE_KINDS.includes(view)) return plural(info.seasons.length, 'season');
+    return titleArt && !titleArt.loading ? plural(artFor(titleArt.artwork, view).length, 'image') : '';
+  });
   const viewTitle = $derived(view === 'sets' ? 'Sets' : (kindOf(view)?.title ?? view));
 
   function onWindowKeydown(e) {
-    if (covered) return;
+    if (covered || viewing) return;
     if (dialog.open) return; // the overwrite dialog owns the keyboard
     if (e.key === 'Escape') { onClose?.(); return; }
     if (e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -559,20 +593,14 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open && !covered }}>
+<div class="gallery" use:swipeBack={{ onBack: () => onClose?.(), enabled: !dialog.open && !covered && !viewing }}>
   <header class="g-head">
     <button class="btn btn-ghost back" onclick={() => onClose?.()}>
       <Icon name="back" size={16} /> Back
     </button>
 
-    <div class="g-title">
-      <span class="source-badge mediux">Mediux</span>
-      <span class="g-title-main">{viewTitle}</span>
-      <span class="muted"> · {item.title}{item.year ? ` (${item.year})` : ''}</span>
-      {#if !loading && sets.length > 0}
-        <span class="tertiary g-count">{sets.length} {sets.length === 1 ? 'set' : 'sets'}</span>
-      {/if}
-    </div>
+    <GalleryTitle source="mediux" name="Mediux" heading={viewTitle} {item} {count}
+      href={mediuxUrl(mediaType, item.id)} linkTitle="This title on Mediux" page={!loading && onMediux && !!info} />
 
     <div class="g-controls">
       {#if mirror}
@@ -583,16 +611,8 @@
         <span class="tertiary save-hint touch-only">Tap an image to save it · swipe right to go back</span>
       {/if}
       <FlipButton bind:active={mirror} />
-      <div class="grid-size">
-        {#each GRID_SIZES as gs (gs.id)}
-          <button
-            class="gs-btn"
-            class:active={localGrid === gs.id}
-            title={`${gs.name} (Ctrl+${gs.shortcut})`}
-            onclick={() => setGrid(gs.id)}
-          >{gs.name}</button>
-        {/each}
-      </div>
+      <Segment small label="Image size" value={localGrid} onChange={setGrid}
+        items={GRID_SIZES.map((g) => ({ id: g.id, title: g.name, hint: `${g.name} (Ctrl+${g.shortcut})` }))} />
     </div>
 
     {#if !loading && info}
@@ -629,7 +649,8 @@
 
   <div class="g-body">
     {#if loading}
-      <div class="center"><div class="spinner"></div></div>
+      <GridSkeleton sets={!MEDIUX_TITLE_KINDS.includes(view)} ratio={kindOf(view)?.ratio}
+        columns={mediuxColumnCount(localGrid, view, viewport.phone)} label="Loading from Mediux" />
     {:else if error}
       <div class="empty-notice is-error">
         <div class="en-heading"><Icon name="alert" size={18} /> Error</div>
@@ -671,7 +692,7 @@
               <span class="lang-badge" class:pref={prefRank(set.language) < preferredLanguages.length}>{langName(set.language)}</span>
               {#if st?.detail?.edition}<span class="lang-badge">{st.detail.edition}</span>{/if}
               <span class="tertiary" title="Downloads on Mediux">↓ {formatCount(set.downloadCount ?? 0)}</span>
-              <a class="tertiary ext" href={set.url} target="_blank" rel="noopener noreferrer">View on Mediux ↗</a>
+              <a class="tertiary ext arrow" href={set.url} target="_blank" rel="noopener noreferrer" title="This set on Mediux" aria-label="This set on Mediux">↗</a>
               {#if setStats && setStats.unknown === 0 && setStats.onDisk > 0}
                 <span class="disk-count" title="Files from this set already in the local store">{setStats.onDisk} of {setStats.slots} on disk</span>
               {/if}
@@ -709,6 +730,7 @@
             {:else if st.error}
               <div class="tertiary inline-load">{st.error}</div>
             {:else}
+              {@const setAll = setGroups(set, st.detail).flatMap((g) => g.assets)}
               {#each setGroups(set, st.detail) as g (g.key)}
                 {#if g.collapsible}
                   {@const groupOpen = openGroups.has(g.key)}
@@ -717,13 +739,13 @@
                     <span class="group-label-text">{g.label}</span>
                     <span class="season-count">{g.assets.length}</span>
                   </button>
-                  {#if groupOpen}{@render grid(g.assets, g.kind, false)}{/if}
+                  {#if groupOpen}{@render grid(g.assets, g.kind, false, true, setAll)}{/if}
                 {:else}
                   <div class="group-label tertiary">
                     {g.label}
                     {#if g.film}<span class="film-note">saved to this film's folder</span>{/if}
                   </div>
-                  {@render grid(g.assets, g.kind, false)}
+                  {@render grid(g.assets, g.kind, false, true, setAll)}
                 {/if}
               {/each}
               {#if setGroups(set, st.detail).length === 0}
@@ -736,7 +758,7 @@
     {:else if MEDIUX_TITLE_KINDS.includes(view)}
       {@const k = kindOf(view)}
       {#if !titleArt || titleArt.loading}
-        <div class="center"><div class="spinner"></div></div>
+        <GridSkeleton ratio={k.ratio} columns={mediuxColumnCount(localGrid, k.id, viewport.phone)} label="Loading from Mediux" />
       {:else if titleArt.error}
         <div class="center tertiary">{titleArt.error}</div>
       {:else}
@@ -853,10 +875,12 @@
       </section>
     {/if}
 
-    {#snippet grid(assets, kind, showCreator, badges = true)}
+    <!-- all: what the viewer goes through, when that is more than this grid (a whole set). -->
+    {#snippet grid(assets, kind, showCreator, badges = true, all = assets)}
       <div class="grid" style={`grid-template-columns: repeat(${mediuxColumnCount(localGrid, kind.id, viewport.phone)}, 1fr);`}>
         {#each assets as a (a.id)}
           <div class="cell-wrap">
+           <div class="tile">
             <button
               class="cell"
               class:mirrored={mirror}
@@ -875,17 +899,13 @@
                 onerror={(e) => thumbError(e, a)}
               />
               <span class="label">{assetLabel(a)}</span>
-              {#if statusOf(a) === 'saving'}
-                <span class="state"><span class="mini-spinner"></span></span>
-              {:else if statusOf(a) === 'queued'}
-                <span class="state queued" title="Queued"><Icon name="clock" size={13} /></span>
-              {:else if statusOf(a) === 'saved'}
-                <span class="state ok"><Icon name="check" size={14} /></span>
-              {/if}
+              {#if statusOf(a)}<StatusMark tile status={statusOf(a)} />{/if}
               {#if badges && diskOf(a)?.length && statusOf(a) !== 'saved'}
                 <span class="on-disk" title={`Already on disk as ${diskOf(a)[0].name}`}><Icon name="folder" size={11} /> On disk</span>
               {/if}
             </button>
+            <ZoomButton label={assetLabel(a)} onclick={() => viewLarge(all, all.indexOf(a))} />
+           </div>
             {#if showCreator && a.creator}
               <div class="credit tertiary" title={a.language ? langName(a.language) : ''}>by {a.creator}{a.language ? ` · ${a.language === 'xx' ? 'textless' : a.language}` : ''}</div>
             {/if}
@@ -897,6 +917,12 @@
 
   <NewSavesBar {item} {mediaType} {...servers} {onUpdate} />
 </div>
+
+{#if viewing}
+  <ImageViewer items={viewing.items} index={viewing.index} historyBack
+    onIndexChange={(i) => (viewing = { ...viewing, index: i })}
+    onClose={() => (viewing = null)} />
+{/if}
 
 <style>
   .gallery {
@@ -914,23 +940,16 @@
     border-bottom: 1px solid var(--border); background: var(--bg-elevated); flex-wrap: wrap;
   }
   .back { gap: 4px; }
-  .g-title { flex: 1; min-width: 200px; font-size: 16px; }
-  .g-title-main { font-weight: 600; }
-  .g-count { margin-left: 8px; font-size: 12px; }
+  @media (max-width: 640px) {
+    .g-head { gap: 12px 8px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+    .back { padding-left: 4px; padding-right: 8px; }
+  }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
-  .mirror-hint { color: var(--accent); }
+  .mirror-hint { color: var(--accent-text); }
   /* Preview of the flip: only the image is mirrored, not its labels. */
   .cell.mirrored img { transform: scaleX(-1); }
   .cell.mirrored { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-  .grid-size { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-  .gs-btn {
-    background: var(--bg-elevated); border: none; border-right: 1px solid var(--border);
-    color: var(--text-secondary); padding: 6px 10px; font-size: 12px;
-  }
-  .gs-btn:last-child { border-right: none; }
-  .gs-btn:hover { color: var(--text); }
-  .gs-btn.active { background: var(--accent); color: #fff; }
 
   .chips { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .chip {
@@ -938,8 +957,9 @@
     border-radius: 999px; padding: 4px 12px; font-size: 12px;
   }
   .chip:hover { color: var(--text); }
-  .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chip.active { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
   .chip-count { margin-left: 4px; font-size: 11px; opacity: 0.8; }
+  .chip.active .chip-count { opacity: 1; }
   .chip-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
   .chips-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 2px; }
   .sort { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
@@ -947,7 +967,6 @@
     background: var(--bg-input); border: 1px solid var(--border); color: var(--text);
     border-radius: var(--radius-sm); padding: 3px 6px; font-size: 12px;
   }
-  .g-title .source-badge { margin-right: 8px; vertical-align: 2px; }
 
   .g-body {
     flex: 1; overflow-y: auto; padding: 20px;
@@ -964,8 +983,9 @@
   .set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
   .set-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 13px; }
   .set-name { font-size: 15px; font-weight: 600; }
-  .ext { text-decoration: none; }
+  .ext { text-decoration: none; white-space: nowrap; }
   .ext:hover { color: var(--text); }
+  .arrow { font-size: 16px; line-height: 1; padding: 8px; margin: -8px; }
   .set-head .btn { gap: 6px; }
   .lang-badge {
     font-size: 11px; padding: 1px 8px; border-radius: 999px;
@@ -1007,10 +1027,11 @@
   .group-toggle .season-count { text-transform: none; opacity: 0.8; }
   .grid { display: grid; gap: 14px; }
   .cell-wrap { min-width: 0; }
+  .tile { position: relative; transition: transform 0.2s; }
   .cell {
     position: relative; width: 100%; background: transparent; border: 2px solid transparent;
     border-radius: 10px; padding: 0; cursor: pointer; overflow: hidden;
-    transition: transform 0.2s, border-color 0.2s;
+    transition: border-color 0.2s;
     touch-action: manipulation;
   }
   .cell.saved { border-color: var(--success); }
@@ -1027,7 +1048,7 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .label {
-    position: absolute; left: 6px; right: 6px; bottom: 6px;
+    position: absolute; left: 6px; right: max(20%, 34px); bottom: 8px; /* clear of the magnifying glass */
     background: rgba(0,0,0,0.72); color: #fff; font-size: 11px; font-weight: 500;
     padding: 3px 7px; border-radius: 6px; text-align: left;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -1038,8 +1059,9 @@
      the first tap as a hover and swallow the click, so saving needed a
      second tap. */
   @media (hover: hover) {
-    .cell:hover { transform: scale(1.03); border-color: rgba(255,255,255,0.3); }
-    .cell:hover .label { opacity: 1; }
+    .tile:hover { transform: scale(1.03); }
+    .tile:hover .cell { border-color: rgba(255,255,255,0.3); }
+    .tile:hover .label { opacity: 1; }
   }
   .cell:active:not(.saved):not(.failed) { border-color: var(--accent); }
 
@@ -1048,12 +1070,6 @@
     .touch-only { display: inline; }
     .pointer-only { display: none; }
   }
-  .state {
-    position: absolute; top: 6px; right: 6px; width: 22px; height: 22px;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(0,0,0,0.72); border-radius: 50%; color: #fff;
-  }
-  .state.ok { background: var(--success); }
   /* A file for this image's slot is already in the local store. */
   .on-disk {
     position: absolute; top: 6px; left: 6px;
@@ -1070,7 +1086,6 @@
     border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text-secondary);
   }
   .set-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
-  .state.queued { color: rgba(255,255,255,0.8); }
 
   /* Phones: tighter gutters, so the larger tiles get the space. */
   @media (max-width: 640px) {
@@ -1091,10 +1106,10 @@
     background: color-mix(in srgb, var(--danger) 7%, transparent);
     border-radius: 12px;
   }
-  .en-heading { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); font-weight: 600; font-size: 16px; }
+  .en-heading { display: inline-flex; align-items: center; gap: 6px; color: var(--danger-text); font-weight: 600; font-size: 16px; }
   .en-title { font-size: 16px; font-weight: 600; }
-  .is-error .en-title { color: var(--danger); }
+  .is-error .en-title { color: var(--danger-text); }
   .en-sub { font-size: 13px; }
-  .en-sub a { color: var(--accent); }
+  .en-sub a { color: var(--accent-text); }
   .en-toggle { margin-top: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 </style>

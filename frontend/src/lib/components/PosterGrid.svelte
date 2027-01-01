@@ -14,6 +14,7 @@
   // Tapping a poster calls onPick(item, type).
   import { tick, untrack } from 'svelte';
   import { api } from '../api.js';
+  import { fadeIn } from '../fadeIn.js';
   import Icon from './Icon.svelte';
 
   // The grid stays mounted, hidden, while a title is open, so that going back
@@ -210,10 +211,10 @@
     return `updated ${Math.round(hrs / 24)} days ago`;
   }
   const countText = $derived.by(() => {
-    if (!list) return '';
+    if (!list) return [];
     const [one, many] = NOUNS[type];
     const when = loading[type] ? 'updating…' : updatedAgo(list.readAt);
-    return [plural(list.items.length, one, many), when].filter(Boolean).join(' · ');
+    return [plural(list.items.length, one, many), when].filter(Boolean);
   });
 
   function meta(it) {
@@ -268,7 +269,7 @@
   <div class="grid-tools">
     <span class="count tertiary" aria-live="polite"
       title={list?.readAt ? `List read from ${readFrom} ${new Date(list.readAt).toLocaleString()}. Use ↻ to read it again.` : ''}>
-      {countText}
+      {#each countText as part, i (i)}{i ? ' · ' : ''}<span class="part">{part}</span>{/each}
     </span>
     <span class="spacer"></span>
     <label class="sort-pick" title="Sort">
@@ -294,9 +295,13 @@
   {#if errors[type] && !list}
     <div class="empty">{errors[type]}</div>
   {:else if !list}
-    <div class="grid-loading" role="status">
-      <div class="spinner"></div>
-      <span class="tertiary">Loading {NOUNS[type][1]}…</span>
+    <div class="poster-grid" role="status" aria-label={`Loading ${NOUNS[type][1]}`}>
+      {#each Array(18) as _, i (i)}
+        <div class="poster-card waiting">
+          <div class="poster shimmer"></div>
+          <span class="shimmer line"></span><span class="shimmer line short"></span>
+        </div>
+      {/each}
     </div>
   {:else if list.items.length === 0}
     <div class="empty">No {NOUNS[type][1]} in your libraries.</div>
@@ -310,7 +315,7 @@
           <div class="poster">
             <span class="poster__fallback">{it.title}</span>
             {#if it.thumb}
-              <img src={posterUrl(it.thumb)} alt="" loading="lazy"
+              <img src={posterUrl(it.thumb)} alt="" loading="lazy" use:fadeIn
                 onload={(e) => (e.currentTarget.style.visibility = '')}
                 onerror={(e) => (e.currentTarget.style.visibility = 'hidden')} />
             {/if}
@@ -335,9 +340,10 @@
   .lib { margin-top: 4px; }
   .grid-tools { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; min-height: 32px; }
   .count { font-size: 13px; }
+  .part { white-space: nowrap; } /* on a phone, breaks between the two parts */
   .spacer { flex: 1; }
   .sort-pick {
-    position: relative; display: inline-flex; align-items: center; gap: 6px;
+    position: relative; display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap;
     border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px 10px;
     font-size: 13px; color: var(--text-secondary); background: var(--bg-input); cursor: pointer;
   }
@@ -348,7 +354,7 @@
   }
   .icon-btn.reload {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 32px; height: 32px; border-radius: var(--radius-sm);
+    width: 32px; height: 32px; flex-shrink: 0; border-radius: var(--radius-sm);
     background: transparent; border: 1px solid var(--border); color: var(--text-secondary);
   }
   .icon-btn.reload:hover:not(:disabled) { color: var(--text); }
@@ -392,5 +398,7 @@
   .grid-sentinel { height: 1px; }
   .empty { padding: 40px 0; text-align: center; color: var(--text-tertiary); }
   .empty.small { padding: 12px 0; font-size: 13px; }
-  .grid-loading { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 0; }
+  .waiting { cursor: default; }
+  .line { height: 10px; width: 75%; margin: 3px 0; border-radius: 5px; }
+  .line.short { width: 45%; }
 </style>

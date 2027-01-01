@@ -102,5 +102,5 @@
     color: var(--text-tertiary);
     padding: 6px 8px;
   }
-  .history-remove:hover { color: var(--danger); }
+  .history-remove:hover { color: var(--danger-text); }
 </style>

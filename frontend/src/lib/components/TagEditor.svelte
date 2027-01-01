@@ -7,6 +7,7 @@
   import { toasts } from '../stores/toast.svelte.js';
   import { isDefaultEnter } from '../dialogKeys.js';
   import Icon from './Icon.svelte';
+  import { modalFocus } from '../modalFocus.js';
   import { onMount } from 'svelte';
 
   let { item, mediaType, onClose } = $props();
@@ -44,7 +45,6 @@
   const yearInvalid = $derived(searchYear.trim() !== '' && !/^\d{4}$/.test(searchYear.trim()));
 
   onMount(() => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     load();
     api.tagSuggestions(mediaType).then((s) => (suggestions = s)).catch(() => {});
   });
@@ -230,7 +230,7 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <div class="backdrop" role="presentation" onclick={(e) => { if (e.target.classList.contains('backdrop')) onClose?.(); }}>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tag-editor-title">
+  <div class="modal" role="dialog" aria-modal="true" use:modalFocus aria-labelledby="tag-editor-title">
     <header class="m-head">
       <div>
         <div class="m-title" id="tag-editor-title">Edit tags</div>
@@ -404,7 +404,7 @@
     padding: 6px 10px; border-radius: 6px; margin-bottom: 10px; font-size: 12px;
   }
   .warn.small { margin: 4px 0 6px 24px; }
-  .link { background: none; border: none; padding: 0; margin: 0 0 12px; color: var(--accent); font-size: 12px; }
+  .link { background: none; border: none; padding: 0; margin: 0 0 12px; color: var(--accent-text); font-size: 12px; }
   .link:hover { text-decoration: underline; }
   .search { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 14px; }
   .search label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
@@ -436,7 +436,7 @@
     display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0;
     background: none; border: none; border-radius: 4px; color: var(--text-secondary);
   }
-  .c-btn.text { padding: 0 6px; font-size: 12px; color: var(--accent); }
+  .c-btn.text { padding: 0 6px; font-size: 12px; color: var(--accent-text); }
   .c-btn:hover { background: var(--border); color: var(--text); }
   .c-where {
     background: none; border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px;
@@ -454,7 +454,7 @@
     box-shadow: 0 10px 30px rgba(0,0,0,.5);
   }
   .options li { padding: 6px 8px; border-radius: 4px; font-size: 13px; cursor: pointer; }
-  .options li.active { background: var(--accent); color: #fff; }
+  .options li.active { background: var(--accent-fill); color: #fff; }
   @media (hover: hover) { .options li:not(.active):hover { background: #333941; } }
   .recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
   .r-chip {

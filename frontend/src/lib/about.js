@@ -4,6 +4,36 @@
 
 export const RELEASES = [
   {
+    version: '1.89',
+    date: 'January 2027',
+    changes: [
+      'On a phone, the heading of an artwork gallery is three tidy lines: the source and kind, the title, then how many there are.',
+      'Links to TMDB, Mediux and ThePosterDB in the galleries are now just an arrow.'
+    ]
+  },
+  {
+    version: '1.88',
+    date: 'January 2027',
+    changes: [
+      'Look before you save: the magnifying glass on each gallery image shows it large, with swipe and arrow keys to go through the rest.',
+      'ThePosterDB sets show a poster, so you can see which one is worth opening.',
+      'The TMDB, Mediux and TPDb logos beside a title open it on their websites.',
+      'The {tmdb-ID} in a folder name opens the title on TMDB, and the TMDB and Mediux galleries link to their websites in the heading.'
+    ]
+  },
+  {
+    version: '1.87',
+    date: 'January 2027',
+    changes: [
+      'Loading shows the shape of what is coming instead of a spinner, and posters fade in as they arrive.',
+      'Every gallery and the update dialog now use the same mark for an image that is waiting, being saved, saved or failed. Failed saves are marked in the Mediux and ThePosterDB galleries too.',
+      'The Shows / Movies / Collections, sort and grid size pickers have a new look, and the arrow keys work in them.',
+      'Small grey text, links and blue buttons are easier to read.',
+      'Keyboard: Tab stays inside an open dialog, and closing it returns to the button that opened it.',
+      'On a phone, the sort button above the library stays on one line.'
+    ]
+  },
+  {
     version: '1.86',
     date: 'January 2027',
     changes: [
