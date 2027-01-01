@@ -403,8 +403,8 @@
     </div>
   {/if}
 
-  <!-- Last: the folder, and what can be done with it. While selecting it
-       stays on screen, so Delete is in reach from any image. -->
+  <!-- Last: the folder, and what can be done with it. Pinned to the bottom
+       of the screen while the panel runs past it, so it is always in reach. -->
   <div class="foot" class:selecting>
     {#if selecting}
       <div class="sel-hint tertiary">Tap images to select them, then Delete.</div>
@@ -464,12 +464,13 @@
   }
   /* The first section starts the panel: no line above it. */
   .local > :global(.section:first-child) { border-top: none; }
-  .foot { margin-top: 8px; }
-  .foot.selecting {
+  /* Something Tab reaches scrolls clear of the pinned row. */
+  .local :global(button) { scroll-margin-bottom: 64px; }
+  .foot {
     position: sticky; bottom: 0; z-index: 5; margin: 8px -12px -4px; padding: 8px 12px max(4px, env(safe-area-inset-bottom));
     background: var(--bg); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius);
   }
-  .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 0 6px; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 4px; }
   .folder { font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .bar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .small-btn { padding: 4px 9px; font-size: 12px; }
@@ -555,9 +556,11 @@
      share a row; wide images (backdrop, logo) take the full width. */
   @media (max-width: 640px) {
     .local { padding: 6px 10px 4px; }
-    .bar { flex-wrap: wrap; }
+    .foot { margin: 8px -10px -4px; padding-left: 10px; padding-right: 10px; }
+    /* The folder name needs the width: its own line, kept close. */
+    .foot:not(.selecting) { padding-top: 6px; }
+    .bar { flex-wrap: wrap; gap: 0 6px; }
     .folder { flex-basis: 100%; }
-    .foot.selecting { margin: 8px -10px -4px; padding-left: 10px; padding-right: 10px; }
     .foot.selecting .folder { display: none; }
     .bar-actions { margin-left: auto; }
     .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 10px; }
