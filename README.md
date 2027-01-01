@@ -182,7 +182,8 @@ the app asks whether to overwrite it, keep both or cancel. Saves are queued, so 
 carry on. Each image is marked while it waits, while it is saved, and once it is saved or has failed.
 
 The magnifying glass on an image shows it large without saving it. Swipe or use the arrow keys to see the others;
-inside a set, that is the whole set. Tap the image or press **Esc** to return. The arrow in the gallery's heading opens
+inside a set, that is the whole set. **Save** under the image does the same as clicking its thumbnail. To return without
+saving, swipe down, tap **×** or press **Esc**. The arrow in the gallery's heading opens
 the title on the source's website.
 
 ![A poster opened large before saving it](docs/images/image-viewer.webp)

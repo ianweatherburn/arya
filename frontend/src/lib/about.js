@@ -4,6 +4,14 @@
 
 export const RELEASES = [
   {
+    version: '1.96',
+    date: 'January 2027',
+    changes: [
+      'The large view of a gallery image has a Save button, which does the same as tapping its thumbnail. If Flip is on, the image is shown and saved mirrored.',
+      'Swipe down to close any large image.'
+    ]
+  },
+  {
     version: '1.95',
     date: 'January 2027',
     changes: [
