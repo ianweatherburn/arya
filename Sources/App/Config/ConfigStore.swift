@@ -89,8 +89,12 @@ struct Preferences: Codable, Sendable {
     /// "Combine Update Plex and Update Silo": one "Update Servers" button
     /// that scans and updates both. Off keeps the two buttons.
     var combineServerUpdates: Bool
+    /// On a phone a title shows one artwork source at a time; this one first.
+    var phoneSource: String
 
     static let defaultGridRefreshMinutes = 120
+    static let phoneSources: Set<String> = ["tmdb", "mediux", "tpdb"]
+    static let defaultPhoneSource = "tmdb"
     /// At most 30 days.
     static let gridRefreshMinutesRange = 0...43_200
 
@@ -121,7 +125,8 @@ struct Preferences: Codable, Sendable {
         pumURL: String = "",
         scanTitlePause: Double = Preferences.defaultScanTitlePause,
         scanImagePause: Double = Preferences.defaultScanImagePause,
-        combineServerUpdates: Bool = false
+        combineServerUpdates: Bool = false,
+        phoneSource: String = Preferences.defaultPhoneSource
     ) {
         self.showTMDBID = showTMDBID
         self.plexShowAssetPreview = plexShowAssetPreview
@@ -143,6 +148,7 @@ struct Preferences: Codable, Sendable {
         self.scanTitlePause = scanTitlePause
         self.scanImagePause = scanImagePause
         self.combineServerUpdates = combineServerUpdates
+        self.phoneSource = phoneSource
     }
 
     /// Fields added after the first release are decoded leniently. Without
@@ -179,6 +185,7 @@ struct Preferences: Codable, Sendable {
         self.scanImagePause =
             try c.decodeIfPresent(Double.self, forKey: .scanImagePause) ?? Preferences.defaultScanImagePause
         self.combineServerUpdates = try c.decodeIfPresent(Bool.self, forKey: .combineServerUpdates) ?? false
+        self.phoneSource = try c.decodeIfPresent(String.self, forKey: .phoneSource) ?? Preferences.defaultPhoneSource
     }
 
     static let defaults = Preferences(

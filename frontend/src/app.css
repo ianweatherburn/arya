@@ -98,6 +98,7 @@ a:hover { text-decoration: underline; }
 .source-badge.mediux { color: #e5a00d; }
 .source-badge.tpdb { color: #f08072; }
 .source-badge.silo { color: #8fa8ff; }
+.source-badge.pum { color: #5cc98a; }
 
 /* Inputs */
 .input {

@@ -117,8 +117,10 @@
   // The image shown large over the gallery: { items, index } or null.
   let viewing = $state(null);
   function view(index) {
+    const list = images;
     viewing = {
       index,
+      onPick: (i, e) => onImageClick(e, list[i]),
       items: images.map((im) => ({
         key: im.filePath, shape: imageType,
         // Logos are drawn as PNGs of any size; w500 is TMDB's own largest.
@@ -223,7 +225,7 @@
       <OnDiskStrip files={disk.files({ kind: imageType })} noun={imageType} />
       <div class="grid" style={`grid-template-columns: repeat(${columns}, 1fr);`}>
         {#each images as image, i (image.filePath)}
-        <div class="tile">
+        <div class="tile" data-image={image.filePath}>
           <button
             class="cell"
             class:mirrored={mirror}
@@ -252,6 +254,7 @@
 
 {#if viewing}
   <ImageViewer items={viewing.items} index={viewing.index} historyBack
+    mirrored={mirror && !!viewing.onPick} onPick={viewing.onPick}
     onIndexChange={(i) => (viewing = { ...viewing, index: i })}
     onClose={() => (viewing = null)} />
 {/if}

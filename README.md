@@ -21,15 +21,18 @@ and title cards on TMDB, Mediux and ThePosterDB, saves them to your asset folder
   on both servers, or in HD and 4K, is one poster.
 - **Search TMDB** for shows, movies and collections.
 - **Save artwork from three sources.** TMDB, Mediux and ThePosterDB can each be turned on or off.
+- **Look before you save.** Open any image large, swipe or use the arrow keys to go through the rest, and save the one
+  you like.
 - **See what you already have.** Each title lists the artwork saved on disk, and what Mediux has that you don't.
 - **Save whole sets.** Save a full Mediux set, one creator's title cards for every season, or only the missing files.
 - **Update Plex and Silo** with the saved artwork, one title at a time or both servers together.
+- **Go to the source.** Open a title on TMDB, Mediux or ThePosterDB with one tap.
 - **Send what you just saved** straight from the artwork gallery, without picking it out of a list.
 - **Edit genres, collections and labels** of a movie or show in Plex and Silo.
 - **Scan a full library** and send the saved artwork for every title, with progress, history, cancel and resume.
 - **Works on a phone**, and can be added to the home screen.
 
-<p align="center"><img src="docs/images/phone.webp" alt="The library, search results and a Mediux set on a phone" width="820"></p>
+<p align="center"><img src="docs/images/phone.webp" alt="The library, a title and its TMDB posters on a phone" width="820"></p>
 
 ## Requirements
 
@@ -158,8 +161,17 @@ The ↻ button refreshes it straight away.
 swipe right; on a computer, press **Esc**. The browser's own back button works too. Tapping the logo or clearing the search box starts again from the top.
 
 Each result has a row of buttons for every artwork source, and buttons to update your servers. The folder icon
-shows the artwork already saved for that title. Tap an image to view it full screen, or use **Select** to
-delete files.
+shows the artwork already saved for that title. Tap an image to view it full screen. Below the artwork, Arya lists
+what Mediux has for the title that you haven't downloaded, with links to it. The row at the bottom stays on
+screen as you scroll. It has the folder's name, **Select** to delete files, and **Refresh** to read the folder again.
+
+On a phone, the sources sit side by side and one is open at a time. Tap **TMDB**, **Mediux** or **TPDb** to see its
+buttons, and the arrow on the chosen one to open the title on that website. **Settings > General** has the
+source to start with.
+
+On a wider screen, the **TMDB**, **Mediux** and **TPDb** logos open the title on those websites. The `{tmdb-ID}` in a folder name
+opens it on TMDB. ThePosterDB has its own IDs. If Arya may read its website, it finds the title first, which can take
+a few seconds the first time. Otherwise a search there opens.
 
 ### Save artwork
 
@@ -168,7 +180,14 @@ delete files.
 Click an image to save it. In every gallery, **Flip**, or
 Alt-click, saves that one image mirrored. If a file with that name already exists,
 the app asks whether to overwrite it, keep both or cancel. Saves are queued, so you can close the gallery and
-carry on.
+carry on. Each image is marked while it waits, while it is saved, and once it is saved or has failed.
+
+The magnifying glass on an image shows it large without saving it. Swipe or use the arrow keys to see the others;
+inside a set, that is the whole set. **Save** under the image does the same as clicking its thumbnail. To return without
+saving, swipe down, tap **×** or press **Esc**. The arrow in the gallery's heading opens
+the title on the source's website.
+
+![A poster opened large before saving it](docs/images/image-viewer.webp)
 
 **Mediux** shows sets and single images, credited to their creators. You can filter by language, save a whole
 set, or save only what is missing.
@@ -181,7 +200,9 @@ set, or save only what is missing.
   **Import ZIP**.
 - **Reading the website (off by default).** ThePosterDB has no public API, so this reads its web pages, one
   request at a time. It goes against ThePosterDB's terms of service. You can turn it on in
-  **Settings > Connections**.
+  **Settings > Connections**. Each set is then listed with one of its posters, so you can see which to open.
+
+![ThePosterDB sets, each with a poster](docs/images/theposterdb-sets.webp)
 
 ### Update Plex and Silo
 
@@ -222,6 +243,8 @@ and with nothing new to send, everything is selected.
 The tag button at the top right of a movie or show adds or removes its genres, collections and labels on your
 servers. For example, add the genre `Foreign Language` to a title.
 
+![Editing the genres, collections and labels of a show](docs/images/tag-editor.webp)
+
 - Tick the copies to change: Plex, Plex 4K and Silo. Plex 4K starts unticked unless **Always update 4K library** is on.
 - The lists show the tags the ticked copies have now. A tag marked **Plex only** or **Silo only** is missing from the
   others; click the mark to add it there too.
@@ -257,14 +280,16 @@ Open Settings with the gear icon. **Save** applies the changes on every tab.
 
 <img src="docs/images/settings-general.webp" alt="Settings, General tab" width="620">
 
-- **Display:** grid size, TMDB IDs under posters, artwork previews before an update, and whether the first result
-  opens its saved artwork.
+- **Display:** grid size, TMDB IDs under posters, artwork previews before an update, whether the first result
+  opens its saved artwork, and the artwork source a phone starts with.
 - **Saving and updates:** overwrite without asking, always include the 4K library, and combine the two update
   buttons.
 - **Library posters:** the starting order for shows, movies and collections, and the refresh interval in minutes
   (0 turns automatic refreshing off).
 - **Full library scan:** the pauses between titles and between images.
 - **Storage:** shows your asset folder. To change it, edit `ASSET_PATH_HOST` in `.env`.
+- **Access:** shows whether you signed in with the password or came from a trusted network without one, and this
+  device's address. **Sign out** is here too.
 
 ### Connections
 

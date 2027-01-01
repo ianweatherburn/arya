@@ -68,15 +68,18 @@
   function viewLarge(list, index) {
     viewing = {
       index,
+      onPick: (i, e) => { if (!busy(statusOf(list[i]))) saveOne(list[i], takeFlip(e)); },
       items: list.map((p) => ({
         key: `p${p.id}`, src: api.tpdbPosterUrl(p.id), thumb: p.thumbnail, costly: true,
         caption: p.title, sub: byUploader(p), shape: 'poster'
       }))
     };
   }
-  function viewZip(files, index) {
+  // matched: this title's files, the only ones that can be saved.
+  function viewZip(files, index, matched) {
     viewing = {
       index,
+      onPick: matched ? (i, e) => { if (!busy(zipStatus(files[i]))) saveZipOne(files[i], takeFlip(e)); } : undefined,
       items: files.map((f) => ({
         key: `z${f.index}`, src: api.tpdbZipPreviewUrl(zip.id, f.index, 1000), thumb: api.tpdbZipPreviewUrl(zip.id, f.index),
         caption: f.title, sub: f.fileName, shape: 'poster'
@@ -355,6 +358,7 @@
 
   const statusKey = (p) => `tpdb:${p.id}`;
   const statusOf = (p) => downloads.status[statusKey(p)];
+  const busy = (status) => status === 'saving' || status === 'queued';
   const groupKey = (key) => `tpdb:${mediaType}:${item.id}:${key}`;
 
   // Flip: mirrors the one image that is clicked next (see FlipButton). The
@@ -830,14 +834,14 @@
         {#each list as p (p.id)}
           {@const files = diskOf(p)}
           <div class="cell-wrap">
-           <div class="tile">
+           <div class="tile" data-image={`p${p.id}`}>
             <button
               class="cell"
               class:mirrored={mirror}
               class:saved={statusOf(p) === 'saved'}
               class:failed={statusOf(p) === 'failed'}
               class:have={!showCredit && !!files?.length && statusOf(p) !== 'saved'}
-              disabled={statusOf(p) === 'saving' || statusOf(p) === 'queued'}
+              disabled={busy(statusOf(p))}
               onclick={(e) => saveOne(p, takeFlip(e))}
               title={cellTitle(p)}
             >
@@ -874,7 +878,7 @@
           {@const st = zipStatus(f)}
           {@const onDisk = matched ? zipDisk(f) : undefined}
           <div class="cell-wrap">
-           <div class="tile">
+           <div class="tile" data-image={`z${f.index}`}>
             <button
               class="cell"
               class:mirrored={mirror && matched}
@@ -882,7 +886,7 @@
               class:failed={st === 'failed'}
               class:have={!!onDisk?.length && st !== 'saved'}
               class:other={!matched}
-              disabled={!matched || st === 'saving' || st === 'queued'}
+              disabled={!matched || busy(st)}
               onclick={(e) => saveZipOne(f, takeFlip(e))}
               title={matched ? (onDisk?.length ? `Already on disk as ${onDisk[0].name}` : `Save as ${zipFileName(f)}`) : `${f.fileName}: not this title`}
             >
@@ -893,7 +897,7 @@
                 <span class="on-disk"><Icon name="folder" size={11} /> On disk</span>
               {/if}
             </button>
-            <ZoomButton label={f.title} onclick={() => viewZip(files, i)} />
+            <ZoomButton label={f.title} onclick={() => viewZip(files, i, matched)} />
            </div>
             <div class="credit tertiary">{matched ? zipFileName(f) : f.fileName}</div>
           </div>
@@ -907,6 +911,7 @@
 
 {#if viewing}
   <ImageViewer items={viewing.items} index={viewing.index} historyBack
+    mirrored={mirror && !!viewing.onPick} onPick={viewing.onPick}
     onIndexChange={(i) => (viewing = { ...viewing, index: i })}
     onClose={() => (viewing = null)} />
 {/if}

@@ -205,6 +205,7 @@
   .search-field:focus-within { border-color: var(--accent); }
   .search-input {
     flex: 1;
+    min-width: 0;
     background: transparent;
     border: none;
     color: var(--text);

@@ -15,7 +15,11 @@
   //   - mouse: click-drag left / right, or a two-finger trackpad swipe
   //   - the ‹ › arrow buttons, shown only when there is somewhere to go
   //   - keyboard: ← / →
-  // Dismiss: the × button, a tap / click that is not a swipe, or Escape.
+  // Dismiss: the × button, a swipe down, or Escape. Without onPick also a
+  // tap / click that is not a swipe.
+  // onPick (the galleries): adds a Save button under the image. It closes the
+  // viewer and calls onPick(index, event), which does what a tap on the
+  // image's thumbnail does. A tap on the image then does nothing.
   //
   // A tap is recognised on `pointerup`, which browsers always deliver. We
   // cannot wait for `click`: after a swipe, Chrome/WebKit often send no
@@ -26,7 +30,7 @@
   // tile on phones, reopening the viewer there. swallowGhostClick() blocks
   // that one click.
   import { fly } from 'svelte/transition';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { api } from '../api.js';
   import { bindHistoryBack } from '../backNavigation.js';
   import Icon from './Icon.svelte';
@@ -34,7 +38,8 @@
 
   // historyBack: the browser's own back closes the viewer (over a gallery,
   // where it would otherwise close the gallery).
-  let { items, index = 0, historyBack = false, onIndexChange, onClose } = $props();
+  // mirrored: Flip is on, so the image is shown the way it would be saved.
+  let { items, index = 0, historyBack = false, mirrored = false, onIndexChange, onPick, onClose } = $props();
   $effect(() => { if (historyBack) return untrack(() => bindHistoryBack(() => onClose?.())); });
 
   const asItem = (it) => (!it?.file ? it : {
@@ -68,12 +73,20 @@
   });
   const wanted = $derived(!current.costly || loaded[current.key] || stayedOn === current.key);
 
-  // Live horizontal drag offset, so the image follows the finger / mouse.
+  // Live drag offset, so the image follows the finger / mouse: sideways to
+  // browse, or down to close.
   let dragX = $state(0);
+  let dragY = $state(0);
+  let leaving = $state(false); // sliding out after a swipe down
   let dragging = $state(false);
 
   const SWIPE_PX = 50;   // horizontal travel that counts as a swipe
-  const TAP_PX = 10;     // movement under this is a tap (dismiss)
+  const TAP_PX = 10;     // movement under this is a tap
+  const CLOSE_PX = 110;  // pulled down this far closes
+  const FLICK_PX = 40;   // a quick flick down closes from here
+  const FLICK_SPEED = 0.5; // px per ms
+  const LEAVE_MS = 160;
+  const faded = $derived(Math.max(0, 1 - dragY / 420)); // the page shows through as it is pulled down
 
   function go(step) {
     const next = index + step;
@@ -128,20 +141,47 @@
     onClose?.();
   }
 
+  // The image's thumbnail, brought into view: after browsing it may be far
+  // from the one the viewer was opened from, and it shows the save's progress.
+  async function showThumbnail(key) {
+    await tick();
+    document.querySelector(`[data-image="${CSS.escape(String(key))}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Save: back to the thumbnails, then what a tap on this one's would do.
+  function save(e) {
+    const [pick, at, key] = [onPick, index, current.key]; // gone once closed
+    onClose?.();
+    pick(at, e);
+    showThumbnail(key);
+  }
+
+  function leaveDown() {
+    leaving = true;
+    dragY = window.innerHeight;
+    setTimeout(() => onClose?.(), LEAVE_MS);
+  }
+
   // --- Pointer: swipe vs tap ------------------------------------------------
-  let start = null; // { x, y, id }
+  let start = null; // { x, y, id, t, axis }
 
   function onPointerDown(e) {
     if (e.button !== undefined && e.button !== 0) return;
-    if (e.target.closest('.nav, .close')) return; // buttons handle themselves
-    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    if (leaving || e.target.closest('.nav, .close, .save')) return; // buttons handle themselves
+    if (!e.isPrimary) { onPointerCancel(); return; } // a second finger: neither a tap nor a swipe
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp, axis: null };
     dragging = true;
-    dragX = 0;
+    dragX = dragY = 0;
   }
 
   function onPointerMove(e) {
     if (!start || e.pointerId !== start.id) return;
     const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    // The first clear movement decides what the gesture is.
+    if (!start.axis && Math.max(Math.abs(dx), Math.abs(dy)) >= TAP_PX) start.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (start.axis === 'y') { dragY = Math.max(0, dy); return; }
+    if (start.axis !== 'x') return;
     // Resist at the ends so it is clear there is nothing further.
     const atEdge = (dx > 0 && !hasPrev) || (dx < 0 && !hasNext);
     dragX = atEdge ? dx * 0.25 : dx;
@@ -151,22 +191,32 @@
     if (!start || e.pointerId !== start.id) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    start = null;
-    dragging = false;
-    dragX = 0;
+    onPointerMove(e); // browsers may send no move for the last stretch
+    const { axis, t } = start;
+    onPointerCancel();
 
-    if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
-      go(dx < 0 ? 1 : -1);
-    } else if (Math.abs(dx) < TAP_PX && Math.abs(dy) < TAP_PX) {
+    if (axis === 'x') {
+      if (Math.abs(dx) >= SWIPE_PX) go(dx < 0 ? 1 : -1);
+    } else if (axis === 'y') {
+      if (dy >= CLOSE_PX || (dy >= FLICK_PX && dy / Math.max(1, e.timeStamp - t) > FLICK_SPEED)) leaveDown();
+    } else if (!onPick) {
       closeFromTap(e.clientX, e.clientY);
     }
-    // Short or vertical drags do nothing.
+    // Short drags, and upward ones, spring back.
   }
 
   function onPointerCancel() {
     start = null;
     dragging = false;
-    dragX = 0;
+    dragX = dragY = 0;
+  }
+
+  // Without this the browser also takes a quick flick for a scroll, and then
+  // ignores the next tap, which by now is on the gallery underneath.
+  function ownTouch(node) {
+    const block = (e) => { if (e.cancelable) e.preventDefault(); };
+    node.addEventListener('touchmove', block, { passive: false });
+    return { destroy: () => node.removeEventListener('touchmove', block) };
   }
 
   // --- Trackpad: two-finger horizontal swipe arrives as wheel deltaX ------
@@ -258,9 +308,11 @@
 
 <div
   class="viewer"
+  class:tap-closes={!onPick}
   data-no-swipe-back
   role="dialog"
   use:modalFocus
+  use:ownTouch
   aria-modal="true"
   aria-label="Image viewer"
   tabindex="-1"
@@ -269,6 +321,7 @@
   onpointerup={onPointerUp}
   onpointercancel={onPointerCancel}
   onwheel={onWheel}
+  style:background={dragY ? `rgba(12, 14, 16, ${0.92 * faded})` : null}
 >
   <button
     type="button"
@@ -287,7 +340,8 @@
         class="slide"
         class:logo={it.shape === 'logo'}
         class:dragging
-        style:transform={`translateX(${dragX}px)`}
+        class:mirrored
+        style:transform={`translate(${dragX}px, ${dragY}px)`}
         in:fly={{ x: direction * 60, duration: 180 }}
       >
         {#if !loaded[it.key]}
@@ -320,7 +374,14 @@
     {/if}
   </div>
 
-  <div class="caption">
+  {#if onPick}
+    <button type="button" class="btn btn-primary save" style:opacity={faded} onclick={save}
+      title={mirrored ? 'Save this image mirrored' : 'Save this image (Alt-click to flip and save)'}>
+      <Icon name="download" size={16} /> {mirrored ? 'Flip and save' : 'Save'}
+    </button>
+  {/if}
+
+  <div class="caption" style:opacity={faded}>
     <span class="cap-main">
       {current.caption}
       {#if items.length > 1}<span class="counter">{index + 1} / {items.length}</span>{/if}
@@ -329,7 +390,8 @@
       {current.sub ?? ''}
     </span>
     <span class="cap-hint">
-      {items.length > 1 ? 'Swipe or use the arrows to browse' : 'Tap the image or × to close'}
+      <span class="touch-only">{items.length > 1 ? 'Swipe to browse · swipe' : 'Swipe'} down to close</span>
+      <span class="pointer-only">{items.length > 1 ? 'Arrows to browse · ' : ''}Esc to close</span>
     </span>
   </div>
 </div>
@@ -344,10 +406,9 @@
       max(60px, calc(env(safe-area-inset-top) + 52px)) max(16px, env(safe-area-inset-right))
       max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
     animation: fade 0.15s ease-out;
-    /* We handle horizontal gestures ourselves; no browser pan or zoom. */
+    /* We handle the gestures ourselves; no browser pan or zoom. */
     touch-action: none;
     user-select: none; -webkit-user-select: none;
-    cursor: zoom-out;
     outline: none;
   }
   .stage {
@@ -366,6 +427,7 @@
     border-radius: 6px; box-shadow: 0 20px 60px rgba(0,0,0,.6);
     pointer-events: none;
   }
+  .slide.mirrored img { transform: scaleX(-1); }
   /* Logos are often white or black on transparency: show them on a checkerboard. */
   .slide.logo img {
     padding: 16px;
@@ -410,10 +472,18 @@
   .nav.next { right: 4px; }
   .nav.next :global(svg) { transform: scaleX(-1); }
 
+  .viewer.tap-closes { cursor: zoom-out; }
+  .save { position: relative; z-index: 1; /* above the image's shadow */
+    flex-shrink: 0; min-width: 150px; min-height: 42px; justify-content: center; font-weight: 600; }
   .caption { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
   .cap-main { font-weight: 600; font-size: 14px; }
   .counter { font-weight: 400; color: var(--text-tertiary); margin-left: 8px; font-size: 12px; }
   .cap-sub { font-size: 12px; color: var(--text-secondary); }
   .cap-hint { font-size: 11px; color: var(--text-tertiary); margin-top: 2px; }
+  .pointer-only { display: none; }
+  @media (hover: hover) and (pointer: fine) {
+    .pointer-only { display: inline; }
+    .touch-only { display: none; }
+  }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 </style>

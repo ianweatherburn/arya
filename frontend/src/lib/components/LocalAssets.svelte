@@ -292,64 +292,6 @@
 {/snippet}
 
 <div class="local">
-  <div class="bar">
-    <span class="folder tertiary" title={data?.folder ?? ''}>
-      {#if data}
-        {data.found ? '' : 'No local folder yet · '}<FolderPath path={data.folder} {mediaType} />
-      {:else}
-        Local artwork
-      {/if}
-    </span>
-    <div class="bar-actions">
-      {#if selecting}
-        <span class="sel-count">{pickedPaths.length} selected</span>
-        <button class="btn btn-ghost small-btn" onclick={stopSelecting} disabled={deleting}>Cancel</button>
-        <button
-          class="btn small-btn danger-btn"
-          onclick={deletePicked}
-          disabled={pickedPaths.length === 0 || deleting}
-        >
-          {#if deleting}<span class="spinner small"></span>{:else}<Icon name="trash" size={14} />{/if}
-          Delete
-        </button>
-      {:else}
-        {#if data?.found}
-          <button class="btn btn-ghost small-btn" onclick={startSelecting} title="Select images to delete">
-            <Icon name="check" size={14} /> Select
-          </button>
-        {/if}
-        <button class="btn btn-ghost small-btn" onclick={load} disabled={loading} title="Re-read the local folder">
-          {#if loading}<span class="spinner small"></span>{:else}<Icon name="refresh" size={15} />{/if}
-          Refresh
-        </button>
-      {/if}
-    </div>
-  </div>
-  {#if selecting}
-    <div class="sel-hint tertiary">Tap images to select them, then Delete.</div>
-  {/if}
-
-  {#if mx && mx.total > 0}
-    <div class="mx-banner">
-      <span class="source-badge mediux">Mediux</span>
-      <span class="mx-text">
-        Available but not downloaded:
-        {#each [...mx.art] as slot, i (slot)}
-          {i > 0 ? ', ' : ''}<button type="button" class="mx-link" onclick={() => openMx(SLOT_KIND[slot])}>{SLOT_LABEL[slot].toLowerCase()}</button>
-        {/each}
-        {#if mx.posters.length}
-          {mx.art.size ? ' · ' : ''}<button type="button" class="mx-link" onclick={() => openMx('seasonPoster', mx.posters.length === 1 ? mx.posters[0] : null)}>
-            {mx.posters.length} season {mx.posters.length === 1 ? 'poster' : 'posters'}
-          </button>
-        {/if}
-        {#if mx.cardCount}
-          {mx.art.size || mx.posters.length ? ' · ' : ''}{mx.cardCount} title {mx.cardCount === 1 ? 'card' : 'cards'}
-          ({#each [...mx.cards.entries()] as [sn, eps], i (sn)}{i > 0 ? ', ' : ''}<button type="button" class="mx-link" onclick={() => openMx('titlecard', sn)}>{sn === 0 ? 'Specials' : `S${sn}`}: {eps.length}</button>{/each})
-        {/if}
-      </span>
-    </div>
-  {/if}
-
   {#if error}
     <div class="err">{error}</div>
   {:else if !data}
@@ -435,6 +377,72 @@
       {/if}
     {/if}
   {/if}
+
+  <!-- After the artwork on disk: what Mediux has besides. -->
+  {#if mx && mx.total > 0}
+    <div class="mx-banner">
+      <span class="source-badge mediux">Mediux</span>
+      <span class="mx-text">
+        Available but not downloaded:
+        {#each [...mx.art] as slot, i (slot)}
+          {i > 0 ? ', ' : ''}<button type="button" class="mx-link" onclick={() => openMx(SLOT_KIND[slot])}>{SLOT_LABEL[slot].toLowerCase()}</button>
+        {/each}
+        {#if mx.posters.length}
+          {mx.art.size ? ' · ' : ''}<button type="button" class="mx-link" onclick={() => openMx('seasonPoster', mx.posters.length === 1 ? mx.posters[0] : null)}>
+            {mx.posters.length} season {mx.posters.length === 1 ? 'poster' : 'posters'}
+          </button>
+        {/if}
+        {#if mx.cardCount}
+          {mx.art.size || mx.posters.length ? ' · ' : ''}{mx.cardCount} title {mx.cardCount === 1 ? 'card' : 'cards'}
+          <!-- Each season kept together with its bracket or comma. -->
+          {#each [...mx.cards.entries()] as [sn, eps], i (sn)}
+            <span class="mx-season">{i === 0 ? '(' : ''}<button type="button" class="mx-link" onclick={() => openMx('titlecard', sn)}>{sn === 0 ? 'Specials' : `S${sn}`}: {eps.length}</button>{i === mx.cards.size - 1 ? ')' : ','}</span>{' '}
+          {/each}
+        {/if}
+      </span>
+    </div>
+  {/if}
+
+  <!-- Last: the folder, and what can be done with it. Pinned to the bottom
+       of the screen while the panel runs past it, so it is always in reach. -->
+  <div class="foot" class:selecting>
+    {#if selecting}
+      <div class="sel-hint tertiary">Tap images to select them, then Delete.</div>
+    {/if}
+    <div class="bar">
+      <span class="folder tertiary" title={data?.folder ?? ''}>
+        {#if data}
+          {data.found ? '' : 'No local folder yet · '}<FolderPath path={data.folder} {mediaType} />
+        {:else}
+          Local artwork
+        {/if}
+      </span>
+      <div class="bar-actions">
+        {#if selecting}
+          <span class="sel-count">{pickedPaths.length} selected</span>
+          <button class="btn btn-ghost small-btn" onclick={stopSelecting} disabled={deleting}>Cancel</button>
+          <button
+            class="btn small-btn danger-btn"
+            onclick={deletePicked}
+            disabled={pickedPaths.length === 0 || deleting}
+          >
+            {#if deleting}<span class="spinner small"></span>{:else}<Icon name="trash" size={14} />{/if}
+            Delete
+          </button>
+        {:else}
+          {#if data?.found}
+            <button class="btn btn-ghost small-btn" onclick={startSelecting} title="Select images to delete">
+              <Icon name="check" size={14} /> Select
+            </button>
+          {/if}
+          <button class="btn btn-ghost small-btn" onclick={load} disabled={loading} title="Re-read the local folder">
+            {#if loading}<span class="spinner small"></span>{:else}<Icon name="refresh" size={15} />{/if}
+            Refresh
+          </button>
+        {/if}
+      </div>
+    </div>
+  </div>
 </div>
 
 {#if viewing && viewingItems.length > 0}
@@ -454,14 +462,22 @@
     background: var(--bg);
     padding: 6px 12px 4px;
   }
-  .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 0 6px; }
+  /* The first section starts the panel: no line above it. */
+  .local > :global(.section:first-child) { border-top: none; }
+  /* Something Tab reaches scrolls clear of the pinned row. */
+  .local :global(button) { scroll-margin-bottom: 64px; }
+  .foot {
+    position: sticky; bottom: 0; z-index: 5; margin: 8px -12px -4px; padding: 8px 12px max(4px, env(safe-area-inset-bottom));
+    background: var(--bg); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius);
+  }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 4px; }
   .folder { font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .bar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .small-btn { padding: 4px 9px; font-size: 12px; }
-  .danger-btn { background: var(--danger); border-color: var(--danger); color: #fff; }
-  .danger-btn:hover:not(:disabled) { background: #c84444; border-color: #c84444; }
+  .danger-btn { background: var(--danger-fill); border-color: var(--danger-fill); color: #fff; }
+  .danger-btn:hover:not(:disabled) { background: #b53333; border-color: #b53333; }
   .sel-count { font-size: 12px; color: var(--text-secondary); margin-right: 2px; }
-  .sel-hint { font-size: 12px; margin: -2px 0 6px; }
+  .sel-hint { font-size: 12px; margin: 0 0 4px; }
   .spinner.small { width: 13px; height: 13px; border-width: 2px; }
   .center { display: flex; justify-content: center; padding: 24px; }
   .note { font-size: 13px; padding: 10px 0 12px; }
@@ -540,8 +556,12 @@
      share a row; wide images (backdrop, logo) take the full width. */
   @media (max-width: 640px) {
     .local { padding: 6px 10px 4px; }
-    .bar { flex-wrap: wrap; }
+    .foot { margin: 8px -10px -4px; padding-left: 10px; padding-right: 10px; }
+    /* The folder name needs the width: its own line, kept close. */
+    .foot:not(.selecting) { padding-top: 6px; }
+    .bar { flex-wrap: wrap; gap: 0 6px; }
     .folder { flex-basis: 100%; }
+    .foot.selecting .folder { display: none; }
     .bar-actions { margin-left: auto; }
     .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 10px; }
     .slots .tile.poster, .slots .tile.square { width: auto; }
@@ -554,11 +574,12 @@
   /* Mediux availability */
   .mx-banner {
     display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
-    margin: 4px 0 12px; padding: 8px 10px; font-size: 13px;
+    margin: 10px 0 2px; padding: 8px 10px; font-size: 13px;
     border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
     background: color-mix(in srgb, var(--accent) 8%, transparent);
     border-radius: 8px;
   }
+  .mx-season { white-space: nowrap; }
   .mx-text { flex: 1; min-width: 0; line-height: 1.6; }
   .mx-link {
     background: none; border: none; padding: 0; font: inherit; cursor: pointer;

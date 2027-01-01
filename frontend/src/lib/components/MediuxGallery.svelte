@@ -75,6 +75,7 @@
   function viewLarge(assets, index) {
     viewing = {
       index,
+      onPick: (i, e) => { if (!busy(assets[i])) saveOne(assets[i], takeFlip(e)); },
       items: assets.map((a) => {
         const [src, ...fallbacks] = mediuxImage.large(a, jpgCopies);
         return {
@@ -379,6 +380,7 @@
   // 'queued' | 'saving' | 'saved' | 'failed', or undefined.
   const statusKey = (a) => `mediux:${a.id}`;
   const statusOf = (a) => downloads.status[statusKey(a)];
+  const busy = (a) => statusOf(a) === 'saving' || statusOf(a) === 'queued';
   // Queue group keys are scoped to this title.
   const groupKey = (key) => `${mediaType}:${item.id}:${key}`;
 
@@ -880,14 +882,14 @@
       <div class="grid" style={`grid-template-columns: repeat(${mediuxColumnCount(localGrid, kind.id, viewport.phone)}, 1fr);`}>
         {#each assets as a (a.id)}
           <div class="cell-wrap">
-           <div class="tile">
+           <div class="tile" data-image={a.id}>
             <button
               class="cell"
               class:mirrored={mirror}
               class:saved={statusOf(a) === 'saved'}
               class:failed={statusOf(a) === 'failed'}
               class:have={badges && !!diskOf(a)?.length && statusOf(a) !== 'saved'}
-              disabled={statusOf(a) === 'saving' || statusOf(a) === 'queued'}
+              disabled={busy(a)}
               onclick={(e) => saveOne(a, takeFlip(e))}
               title={cellTitle(a)}
             >
@@ -920,6 +922,7 @@
 
 {#if viewing}
   <ImageViewer items={viewing.items} index={viewing.index} historyBack
+    mirrored={mirror && !!viewing.onPick} onPick={viewing.onPick}
     onIndexChange={(i) => (viewing = { ...viewing, index: i })}
     onClose={() => (viewing = null)} />
 {/if}

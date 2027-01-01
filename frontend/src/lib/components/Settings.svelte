@@ -1,7 +1,8 @@
 <script>
   // Settings, in five tabs:
-  //   General         display, saving / Plex-update behaviour, storage (read-only)
-  //   Connections     Plex, Silo and TMDB credentials (.env, overridable here), Mediux and ThePosterDB options
+  //   General         display, saving / Plex-update behaviour, storage and access (read-only)
+  //   Connections     Plex, Silo and TMDB credentials (.env, overridable here), Mediux and ThePosterDB options,
+  //                   Plex Unavailable Manager's address
   //   Plex Libraries  section mappings
   //   Advanced        cache sizes, log level
   //   About           version, what's new, credits
@@ -31,7 +32,8 @@
   const pauses = (list, current) => [...new Set([...list, current])].sort((a, b) => a - b);
   const seconds = (v) => `${v} second${v === 1 ? '' : 's'}`;
 
-  let { onClose } = $props();
+  // session: how this browser got in (GET /api/session); null if unknown.
+  let { onClose, session = null } = $props();
 
   const TABS = [
     { id: 'general', label: 'General' },
@@ -172,7 +174,7 @@
     )
   );
   const dirtyTabs = $derived({
-    general: !!settings && ['gridSize', 'showTMDBID', 'plexShowAssetPreview', 'overwriteExistingDownloads', 'alwaysUpdate4K', 'showFirstResultLocalAssets', 'gridSortTV', 'gridSortMovie', 'gridSortCollection', 'gridRefreshMinutes', 'scanTitlePause', 'scanImagePause', 'combineServerUpdates']
+    general: !!settings && ['gridSize', 'showTMDBID', 'plexShowAssetPreview', 'overwriteExistingDownloads', 'alwaysUpdate4K', 'showFirstResultLocalAssets', 'gridSortTV', 'gridSortMovie', 'gridSortCollection', 'gridRefreshMinutes', 'scanTitlePause', 'scanImagePause', 'combineServerUpdates', 'phoneSource']
       .some((k) => settings[k] !== JSON.parse(savedSettings || '{}')[k]),
     connections: ['tmdbApiKey', 'plexServer', 'plexToken', 'siloServer', 'siloApiKey'].some((k) => k in connChanges) ||
       (!!settings && ['tmdbEnabled', 'mediuxEnabled', 'mediuxLanguages', 'tpdbEnabled', 'tpdbScrapeEnabled', 'tpdbZipEnabled', 'pumURL'].some((k) => JSON.stringify(settings[k]) !== JSON.stringify(JSON.parse(savedSettings || '{}')[k]))),
@@ -236,16 +238,24 @@
     }
   }
 
+  // True when there is nothing to lose, or the user says to discard it.
+  async function okToLeave() {
+    if (!dirty) return true;
+    const choice = await dialog.choose({
+      title: 'Discard unsaved changes?',
+      message: 'You have changes in Settings that have not been saved.',
+      options: [{ id: 'discard', label: 'Discard', danger: true }]
+    });
+    return choice === 'discard';
+  }
+
   async function requestClose() {
-    if (dirty) {
-      const choice = await dialog.choose({
-        title: 'Discard unsaved changes?',
-        message: 'You have changes in Settings that have not been saved.',
-        options: [{ id: 'discard', label: 'Discard', danger: true }]
-      });
-      if (choice !== 'discard') return;
-    }
-    onClose?.();
+    if (await okToLeave()) onClose?.();
+  }
+
+  async function signOut(e) {
+    e.preventDefault();
+    if (await okToLeave()) window.location.href = '/logout';
   }
 
   // --- Connection tests (run against the saved values) -----------------------
@@ -425,6 +435,14 @@
             <span>Show local assets for the first search result</span>
           </label>
           <p class="help indent">Opens the local artwork panel on the top result after each search.</p>
+          <div class="field phone-source">
+            <span class="label">Preferred artwork source on phones</span>
+            <Segment small label="Preferred artwork source on phones" value={settings.phoneSource ?? 'tmdb'}
+              items={[{ id: 'tmdb', title: 'TMDB' }, { id: 'mediux', title: 'Mediux' }, { id: 'tpdb', title: 'ThePosterDB' }]}
+              onChange={(id) => (settings.phoneSource = id)} />
+            <p class="help">A phone shows one source at a time for each title, starting with this one. If it is turned off,
+              the first one that is on is used.</p>
+          </div>
         </section>
 
         <section>
@@ -522,6 +540,40 @@
           </p>
         </section>
 
+        {#if session}
+          <section>
+            <h3>Access</h3>
+            <div class="readonly">
+              {#if session.mode === 'trustedNetwork'}
+                <div class="ro-row">
+                  <span class="ro-label">Signed in by</span>
+                  <span class="ro-value"><span class="mode-dot lan"></span>LAN access without password</span>
+                </div>
+                <div class="ro-row">
+                  <span class="ro-label">Trusted network</span>
+                  <span class="mono ro-value">{session.trustedNetworks.join(', ')}</span>
+                </div>
+              {:else}
+                <div class="ro-row">
+                  <span class="ro-label">Signed in by</span>
+                  <span class="ro-value"><span class="mode-dot"></span>Password · <a href="/logout" onclick={signOut}>Sign out</a></span>
+                </div>
+              {/if}
+              {#if session.clientAddress}
+                <div class="ro-row">
+                  <span class="ro-label">This device</span>
+                  <span class="mono ro-value">{session.clientAddress}</span>
+                </div>
+              {/if}
+            </div>
+            {#if session.mode === 'trustedNetwork'}
+              <p class="help">Any device on a trusted network can use Arya without the password. To change this, set
+                <code>TRUSTED_NETWORKS</code> in <code>.env</code> on the server and run
+                <code>docker compose up -d</code>.</p>
+            {/if}
+          </section>
+        {/if}
+
       {:else if tab === 'connections'}
         <p class="intro">
           Values come from <code>.env</code>. Anything you save here overrides <code>.env</code> immediately,
@@ -587,20 +639,6 @@
         </section>
 
         <section class="card">
-          <div class="card-head"><span class="pum-title">Plex Unavailable Manager</span><span class="optional">optional</span></div>
-          <div class="field">
-            <div class="field-head"><label for="f-pumURL">Address</label></div>
-            <input id="f-pumURL" class="input" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-              placeholder="http://192.168.1.10:33400" bind:value={settings.pumURL} />
-          </div>
-          <p class="help">
-            Adds a <strong>Check files</strong> button to movie and show results that opens the title in
-            Plex Unavailable Manager. Leave empty to hide it. In Plex Unavailable Manager, set
-            <code>ARYA_URL</code> to this app's address for its <strong>Artwork</strong> button.
-          </p>
-        </section>
-
-        <section class="card">
           <div class="card-head"><span class="source-badge mediux">Mediux</span><span class="optional">no token needed</span></div>
           <label class="check" title={settings.mediuxEnabled !== false && sourcesOn === 1 ? lastSourceHint : ''}>
             <input type="checkbox" bind:checked={settings.mediuxEnabled}
@@ -662,6 +700,20 @@
           <p class="help indent2">Upload a set's ZIP (downloaded from ThePosterDB while signed in) and save its
             posters to the title. No website reading involved.</p>
           {@render testRow('tpdb', testTpdb, false)}
+        </section>
+
+        <section class="card">
+          <div class="card-head"><span class="source-badge pum">Plex Unavailable Manager</span><span class="optional">optional</span></div>
+          <div class="field">
+            <div class="field-head"><label for="f-pumURL">Address</label></div>
+            <input id="f-pumURL" class="input" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+              placeholder="http://192.168.1.10:33400" bind:value={settings.pumURL} />
+          </div>
+          <p class="help">
+            Adds a <strong>Check files</strong> button to movie and show results that opens the title in
+            Plex Unavailable Manager. Leave empty to hide it. In Plex Unavailable Manager, set
+            <code>ARYA_URL</code> to this app's address for its <strong>Artwork</strong> button.
+          </p>
         </section>
 
       {:else if tab === 'libraries'}
@@ -833,7 +885,6 @@
     background: var(--bg); padding: 12px 14px 14px; margin-bottom: 12px;
   }
   .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-  .pum-title { font-weight: 600; font-size: 14px; }
   .optional { font-size: 11px; color: var(--text-tertiary); }
   :global(.source-badge.plex) { color: #e5a00d; border-color: #e5a00d; }
   .test-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
@@ -848,6 +899,9 @@
   .ro-row:last-child { border-bottom: none; }
   .ro-label { flex: 0 0 100px; font-size: 12px; color: var(--text-secondary); }
   .ro-value { font-size: 12px; word-break: break-all; }
+  .ro-value a { color: var(--accent-text); }
+  .mode-dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: middle; border-radius: 50%; background: var(--success); }
+  .mode-dot.lan { background: var(--warning); }
 
   .lib-grid { display: grid; grid-template-columns: 90px 1fr 140px; gap: 8px; align-items: center; margin-bottom: 8px; }
   .lib-h { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-tertiary); }

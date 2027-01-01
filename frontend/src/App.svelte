@@ -53,6 +53,7 @@
   let plexItem = $state(null);
   let serversItem = $state(null);   // Update Servers: Plex and Silo together
   let combineUpdates = $state(false);
+  let phoneSource = $state('tmdb'); // artwork source open first on a phone
   let siloItem = $state(null);
   let tagItem = $state(null);       // Edit genres, collections and labels
   // Update opened from a gallery, for the artwork just saved there.
@@ -122,6 +123,7 @@
       defaultGrid = s.gridSize || 'medium';
       showTmdbId = !!s.showTMDBID;
       combineUpdates = !!s.combineServerUpdates;
+      phoneSource = s.phoneSource || 'tmdb';
       showFirstLocal = s.showFirstResultLocalAssets !== false;
       // Mediux's public API needs no token: on unless turned off in Settings.
       mediuxEnabled = s.mediuxEnabled !== false;
@@ -374,6 +376,7 @@
           pumUrl={plexEnabled ? pumUrl : ''}
           {mediuxEnabled}
           {tmdbEnabled}
+          {phoneSource}
           {tpdb}
           {plexEnabled}
           {siloEnabled}
@@ -398,26 +401,6 @@
       {/if}
     </div>
   </div>
-
-  <footer class="footer tertiary">
-    {#if session}
-      <span class="footer-row">
-      {#if session.mode === 'trustedNetwork'}
-        <span class="mode-dot lan"></span>
-        LAN access without password ({session.trustedNetworks.join(', ')}) · this device {session.clientAddress}
-      {:else}
-        <span class="mode-dot"></span>
-        Signed in with password · <a href="/logout">Sign out</a>
-      {/if}
-      </span>
-    {/if}
-    <span class="footer-row">
-      <a class="tmdb-link" href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">
-        <img src="/tmdb-logo.svg" alt="TMDB" width="108" height="9" />
-      </a>
-      This product uses the TMDB API but is not endorsed or certified by TMDB.
-    </span>
-  </footer>
 
   {#if gallery}
     <ImageGallery
@@ -504,7 +487,7 @@
   {/if}
 
   {#if showSettings}
-    <Settings onClose={closeSettings} />
+    <Settings onClose={closeSettings} {session} />
   {/if}
 
   {#if showScan}
@@ -559,26 +542,15 @@
     animation: scan-pulse 1.6s ease-in-out infinite;
   }
   @keyframes scan-pulse { 50% { opacity: 0.35; } }
-  .content { flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 20px; }
+  .content { flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 20px 20px max(20px, env(safe-area-inset-bottom)); }
   .results-area { margin-top: 22px; }
   .center { display: flex; justify-content: center; padding: 60px; }
   .welcome { text-align: center; padding: 60px 20px; }
   .welcome .small { font-size: 12px; margin-top: 8px; }
-  .footer {
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
-    padding: 10px 20px max(10px, env(safe-area-inset-bottom));
-    font-size: 11px; border-top: 1px solid var(--border-subtle);
-    text-align: center;
-  }
-  .footer-row { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
   @media (max-width: 640px) {
-    .content { padding: 12px max(12px, env(safe-area-inset-left)); }
+    .content { padding: 12px max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-bottom)); }
     .results-area { margin-top: 14px; }
     .top-back { min-width: 40px; min-height: 40px; margin: -4px 0 -4px -12px; justify-content: center; }
     .top-back-label { display: none; }
   }
-  .footer a { color: var(--text-secondary); }
-  .tmdb-link { display: inline-flex; margin-right: 4px; }
-  .mode-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
-  .mode-dot.lan { background: var(--warning); }
 </style>

@@ -4,6 +4,59 @@
 
 export const RELEASES = [
   {
+    version: '1.96',
+    date: 'January 2027',
+    changes: [
+      'The large view of a gallery image has a Save button, which does the same as tapping its thumbnail. If Flip is on, the image is shown and saved mirrored.',
+      'Swipe down to close any large image.'
+    ]
+  },
+  {
+    version: '1.95',
+    date: 'January 2027',
+    changes: [
+      'The line at the bottom of every screen is gone. How you are signed in, and Sign out, are in Settings > General; the TMDB notice is in Settings > About.'
+    ]
+  },
+  {
+    version: '1.94',
+    date: 'January 2027',
+    changes: [
+      'Settings > General now shows how you are signed in: with the password, or from a trusted network without one.',
+      'In Settings > Connections, Plex Unavailable Manager is now last and has a coloured name like the others.'
+    ]
+  },
+  {
+    version: '1.93',
+    date: 'January 2027',
+    changes: [
+      'The row with the folder name, Select and Refresh stays at the bottom of the screen while you look through a title\'s artwork.'
+    ]
+  },
+  {
+    version: '1.92',
+    date: 'January 2027',
+    changes: [
+      'The folder name, Select and Refresh are now at the bottom of a title\'s artwork. While you select images, Delete stays on screen.'
+    ]
+  },
+  {
+    version: '1.91',
+    date: 'January 2027',
+    changes: [
+      'What Mediux has that you have not downloaded is now listed below the artwork on disk, not above it.',
+      'On a computer, the update buttons of a title are at the bottom right, level with the last artwork source.'
+    ]
+  },
+  {
+    version: '1.90',
+    date: 'January 2027',
+    changes: [
+      'On a phone, TMDB, Mediux and TPDb sit side by side. Tap one to see its buttons; its arrow opens the title on that website.',
+      'New setting: Preferred artwork source on phones, in Settings > General. It starts as TMDB.'
+    ]
+  },
+  {
     version: '1.89',
     date: 'January 2027',
     changes: [

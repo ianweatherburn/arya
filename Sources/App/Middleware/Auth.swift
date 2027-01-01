@@ -213,7 +213,7 @@ struct CrossSiteGuardMiddleware: AsyncMiddleware {
 
 // MARK: - Session info
 
-/// GET /api/session: how this browser is signed in. Used by the UI footer and
+/// GET /api/session: how this browser is signed in. Used by Settings > General and
 /// handy for checking what address the server sees for a client.
 struct SessionController: RouteCollection {
     struct SessionDTO: Content {

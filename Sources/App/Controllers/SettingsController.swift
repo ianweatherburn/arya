@@ -53,6 +53,7 @@ struct SettingsController: RouteCollection {
             scanTitlePause: prefs.scanTitlePause,
             scanImagePause: prefs.scanImagePause,
             combineServerUpdates: prefs.combineServerUpdates,
+            phoneSource: prefs.phoneSource,
             maxHistoryItems: cache.maxHistoryItems,
             maxCachedItems: cache.maxCachedItems,
             cacheMultiplier: cache.cacheMultiplier
@@ -87,7 +88,8 @@ struct SettingsController: RouteCollection {
             pumURL: try Self.pumURL(body.pumURL) ?? current.pumURL,
             scanTitlePause: body.scanTitlePause?.clamped(to: Preferences.scanTitlePauseRange) ?? current.scanTitlePause,
             scanImagePause: body.scanImagePause?.clamped(to: Preferences.scanImagePauseRange) ?? current.scanImagePause,
-            combineServerUpdates: body.combineServerUpdates ?? current.combineServerUpdates
+            combineServerUpdates: body.combineServerUpdates ?? current.combineServerUpdates,
+            phoneSource: body.phoneSource.flatMap { Preferences.phoneSources.contains($0) ? $0 : nil } ?? current.phoneSource
         )
         // The app needs at least one artwork source to be useful.
         if updated.tpdbEnabled && !updated.tpdbScrapeEnabled && !updated.tpdbZipEnabled {

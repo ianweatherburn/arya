@@ -7,14 +7,21 @@
 
 const PHONE_QUERY = '(max-width: 640px), (max-height: 500px) and (pointer: coarse)';
 
+// The layout's own phone breakpoint, without phones held in landscape.
+const NARROW_QUERY = '(max-width: 640px)';
+
 class Viewport {
   phone = $state(false);
+  narrow = $state(false);
 
   constructor() {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia(PHONE_QUERY);
     this.phone = mq.matches;
     mq.addEventListener('change', (e) => (this.phone = e.matches));
+    const narrow = window.matchMedia(NARROW_QUERY);
+    this.narrow = narrow.matches;
+    narrow.addEventListener('change', (e) => (this.narrow = e.matches));
   }
 }
 
