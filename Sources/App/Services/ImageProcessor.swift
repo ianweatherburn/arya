@@ -8,9 +8,10 @@
 //    1. Normalise format: SVG and WebP sources become PNG (transparency
 //       preserved). JPEG and PNG pass through unchanged.
 //    2. Optional horizontal flip, preserving format. PNG stays lossless;
-//       JPEG is re-encoded at Constants.Services.Flip.quality.
+//       JPEG is re-encoded at Constants.Services.Images.jpegQuality.
 //
-//  The single public entry point processForDownload(_:flip:) returns the
+//  TMDB saves use processForDownload(_:flip:); Mediux and ThePosterDB saves,
+//  whose file type is fixed, use convert(_:to:flip:). Both return the
 //  bytes to write to disk plus the resolved file extension, so callers know
 //  what to name the saved file (a converted SVG/WebP is a .png).
 //
@@ -32,18 +33,17 @@ struct ImageProcessor: Sendable {
     /// wasteful. Height is scaled to preserve aspect ratio.
     let svgTargetWidth: Int
 
-    /// JPEG re-encode quality used when flipping a JPEG
-    /// (Constants.Services.Flip.quality, 0.6 -> Q60).
-    let jpegFlipQuality: Int
+    /// JPEG quality for every saved image that is re-encoded.
+    let jpegQuality: Int
 
     init(
         vipsPath: String = "/usr/bin/vips",
         svgTargetWidth: Int = 1000,
-        jpegFlipQuality: Int = Int(Constants.Services.Flip.quality * 100)
+        jpegQuality: Int = Constants.Services.Images.jpegQuality
     ) {
         self.vipsPath = vipsPath
         self.svgTargetWidth = svgTargetWidth
-        self.jpegFlipQuality = jpegFlipQuality
+        self.jpegQuality = jpegQuality
     }
 
     // MARK: - Errors
@@ -153,11 +153,13 @@ struct ImageProcessor: Sendable {
             return ProcessedImage(data: normalizedData, fileExtension: normalizedExt)
         }
 
-        let flipped = try await flipHorizontally(normalizedData, fileExtension: normalizedExt)
+        let flipped = try await flipHorizontally(
+            normalizedData, inputExt: normalizedExt, outputExt: normalizedExt
+        )
         return ProcessedImage(data: flipped, fileExtension: normalizedExt)
     }
 
-    // MARK: - Fixed-format output (Mediux)
+    // MARK: - Fixed-format output (Mediux, ThePosterDB)
 
     /// Re-encodes an image into a required on-disk format, for the Mediux
     /// naming scheme where the extension is fixed (poster.jpg, logo.png, ...).
@@ -165,16 +167,28 @@ struct ImageProcessor: Sendable {
     /// quality is lost on the common case. JPEG output flattens any alpha
     /// channel (libvips does this when saving to a format without alpha).
     ///
-    /// - Parameter target: "jpg" or "png".
-    func convert(_ data: Data, to target: String) async throws -> ProcessedImage {
+    /// - Parameters:
+    ///   - target: "jpg" or "png".
+    ///   - flip: whether to mirror horizontally. Done together with the
+    ///     conversion, so a JPEG is encoded only once.
+    func convert(_ data: Data, to target: String, flip: Bool = false) async throws -> ProcessedImage {
         let format = detectFormat(data)
         let wantPNG = target == "png"
+
+        if flip {
+            // SVG is drawn at a fixed width first (see convertSVGToPNG).
+            let source = format == .svg ? try await convertSVGToPNG(data) : data
+            let sourceExt = format == .svg ? "png" : format.rawValue
+            let outExt = wantPNG ? "png" : "jpg"
+            let flipped = try await flipHorizontally(source, inputExt: sourceExt, outputExt: outExt)
+            return ProcessedImage(data: flipped, fileExtension: outExt)
+        }
 
         if (wantPNG && format == .png) || (!wantPNG && format == .jpg) {
             return ProcessedImage(data: data, fileExtension: wantPNG ? "png" : "jpg")
         }
 
-        let output = wantPNG ? "{OUT}" : "{OUT}[Q=\(jpegConvertQuality)]"
+        let output = wantPNG ? "{OUT}" : "{OUT}[Q=\(jpegQuality)]"
         let outExt = wantPNG ? "png" : "jpg"
         let converted: Data
         if format == .svg {
@@ -191,9 +205,6 @@ struct ImageProcessor: Sendable {
         return ProcessedImage(data: converted, fileExtension: outExt)
     }
 
-    /// JPEG quality when converting non-JPEG Mediux originals to .jpg.
-    private var jpegConvertQuality: Int { 92 }
-
     // MARK: - Conversions
 
     private func convertSVGToPNG(_ data: Data) async throws -> Data {
@@ -206,16 +217,18 @@ struct ImageProcessor: Sendable {
         )
     }
 
-    private func flipHorizontally(_ data: Data, fileExtension ext: String) async throws -> Data {
+    private func flipHorizontally(
+        _ data: Data, inputExt: String, outputExt: String
+    ) async throws -> Data {
         // For JPEG, append the quality suffix vips understands so the re-encode
         // uses the configured quality. PNG is lossless; no suffix.
-        let outputPlaceholder = (ext == "jpg")
-            ? "{OUT}[Q=\(jpegFlipQuality)]"
+        let outputPlaceholder = (outputExt == "jpg")
+            ? "{OUT}[Q=\(jpegQuality)]"
             : "{OUT}"
 
         return try await runVips(
             arguments: ["flip", "{IN}", outputPlaceholder, "horizontal"],
-            input: data, inputExt: ext, outputExt: ext
+            input: data, inputExt: inputExt, outputExt: outputExt
         )
     }
 

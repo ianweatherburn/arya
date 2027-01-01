@@ -71,6 +71,8 @@ struct MediuxDownloadRequest: Content {
     /// A film's Mediux id when saving its artwork from a Collection Set;
     /// the file then goes to that film's folder.
     let movieMediuxId: Int?
+    /// Mirror horizontally (default false).
+    let flip: Bool?
     /// "ask" (default) | "overwrite" | "duplicate"; see SaveConflictMode.
     let onConflict: String?
 }
@@ -264,7 +266,9 @@ struct MediuxController: RouteCollection {
         let processed: ImageProcessor.ProcessedImage
         do {
             let original = try await state.mediux.original(assetId: body.assetId, ext: body.ext)
-            processed = try await state.imageProcessor.convert(original, to: target.format)
+            processed = try await state.imageProcessor.convert(
+                original, to: target.format, flip: body.flip ?? false
+            )
         } catch let error as MediuxError {
             throw Self.abort(error)
         }

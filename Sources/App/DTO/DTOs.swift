@@ -169,13 +169,6 @@ struct PlexUploadResultDTO: Content {
     let error: String?
 }
 
-struct PlexUploadResponse: Content {
-    let results: [PlexUploadResultDTO]
-    let overlayRemoved: Bool
-    let completed: Int
-    let failed: Int
-}
-
 // MARK: - Settings
 
 struct SettingsDTO: Content {

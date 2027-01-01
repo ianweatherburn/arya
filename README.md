@@ -165,7 +165,8 @@ delete files.
 
 ![Posters on TMDB](docs/images/tmdb-gallery.webp)
 
-Click an image to save it. **Flip**, or Alt-click, saves it mirrored. If a file with that name already exists,
+Click an image to save it. In every gallery, **Flip**, or
+Alt-click, saves that one image mirrored. If a file with that name already exists,
 the app asks whether to overwrite it, keep both or cancel. Saves are queued, so you can close the gallery and
 carry on.
 
@@ -191,7 +192,8 @@ with one **Update Servers** button, turn on **Combine Update Plex and Update Sil
 ![Choosing what to send to Plex and Silo](docs/images/update-servers.webp)
 
 When a movie or show poster is replaced in Plex, its `Overlay` label is removed so that Kometa adds its overlay
-again on its next run. If Plex or Silo lists a title under another name or year, you can search
+again on its next run. While artwork is being sent, each image is shown as waiting, uploading, uploaded or failed, with
+a progress bar for each server. If Plex or Silo lists a title under another name or year, you can search
 that server with different values.
 
 #### Send what you just saved

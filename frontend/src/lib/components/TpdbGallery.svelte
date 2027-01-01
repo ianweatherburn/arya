@@ -26,6 +26,7 @@
   import { saveWithConflictPrompt } from '../saveConflict.js';
   import { GRID_SIZES, mediuxColumnCount } from '../constants.js';
   import Icon from './Icon.svelte';
+  import FlipButton from './FlipButton.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
   import NewSavesBar from './NewSavesBar.svelte';
   import { diskSlots } from '../stores/diskSlots.svelte.js';
@@ -309,7 +310,16 @@
   const statusOf = (p) => downloads.status[statusKey(p)];
   const groupKey = (key) => `tpdb:${mediaType}:${item.id}:${key}`;
 
-  function payload(p) {
+  // Flip: mirrors the one image that is clicked next (see FlipButton). The
+  // buttons that save several images never flip.
+  let mirror = $state(false);
+  function takeFlip(e) {
+    const flip = mirror || e.altKey;
+    if (flip) mirror = false;
+    return flip;
+  }
+
+  function payload(p, flip) {
     const r = roleOf(p);
     return {
       posterId: p.id,
@@ -319,23 +329,26 @@
       title: item.title,
       year: item.year,
       tmdbId: item.id,
-      film: r.film
+      film: r.film,
+      flip
     };
   }
 
-  function queueItem(p, bulk) {
+  function queueItem(p, bulk, flip = false) {
+    const rearm = () => { if (flip) mirror = true; };
     return {
       key: statusKey(p),
-      name: fileName(p),
+      name: `${fileName(p)}${flip ? ' (flipped)' : ''}`,
       run: async (memo) => {
         try {
-          const res = await saveWithConflictPrompt(api.tpdbDownload, payload(p), { memo: bulk ? memo : null });
-          if (!res) return 'cancelled';
+          const res = await saveWithConflictPrompt(api.tpdbDownload, payload(p, flip), { memo: bulk ? memo : null });
+          if (!res) { rearm(); return 'cancelled'; }
           const s = slotFor(p);
           if (s) disk.saved(s, res);
-          if (!bulk) toasts.success(`${res.replaced?.length ? 'Replaced' : 'Saved'} ${res.relativePath}`);
+          if (!bulk) toasts.success(`${res.replaced?.length ? 'Replaced' : 'Saved'} ${res.relativePath}${flip ? ' (flipped)' : ''}`);
           return 'saved';
         } catch (e) {
+          rearm();
           if (!bulk) toasts.error(`Save failed: ${e.message}`);
           return 'failed';
         }
@@ -343,9 +356,9 @@
     };
   }
 
-  function saveOne(p) {
+  function saveOne(p, flip) {
     if (!roleOf(p)) return;
-    downloads.enqueue({ label: `ThePosterDB · ${item.title}`, items: [queueItem(p, false)], onFinish: () => {} });
+    downloads.enqueue({ label: `ThePosterDB · ${item.title}`, items: [queueItem(p, false, flip)], onFinish: () => {} });
   }
 
   // Missing = no file on disk for that slot and not saved or queued now.
@@ -428,23 +441,25 @@
   const zipMatched = $derived((zip?.files ?? []).filter((f) => !!zipRole(f)));
   const zipOther = $derived((zip?.files ?? []).filter((f) => !zipRole(f)));
 
-  function zipQueueItem(f, bulk) {
+  function zipQueueItem(f, bulk, flip = false) {
     const r = zipRole(f);
+    const rearm = () => { if (flip) mirror = true; };
     return {
       key: zipKey(f),
-      name: zipFileName(f),
+      name: `${zipFileName(f)}${flip ? ' (flipped)' : ''}`,
       run: async (memo) => {
         try {
           const res = await saveWithConflictPrompt(api.tpdbZipSave, {
             zipId: zip.id, index: f.index, kind: r.kind,
             season: r.kind === 'seasonPoster' ? f.season : null,
-            mediaType, title: item.title, year: item.year, tmdbId: item.id
+            mediaType, title: item.title, year: item.year, tmdbId: item.id, flip
           }, { memo: bulk ? memo : null });
-          if (!res) return 'cancelled';
+          if (!res) { rearm(); return 'cancelled'; }
           disk.saved(zipSlot(f), res);
-          if (!bulk) toasts.success(`${res.replaced?.length ? 'Replaced' : 'Saved'} ${res.relativePath}`);
+          if (!bulk) toasts.success(`${res.replaced?.length ? 'Replaced' : 'Saved'} ${res.relativePath}${flip ? ' (flipped)' : ''}`);
           return 'saved';
         } catch (e) {
+          rearm();
           if (!bulk) toasts.error(`Save failed: ${e.message}`);
           return 'failed';
         }
@@ -452,9 +467,9 @@
     };
   }
 
-  function saveZipOne(f) {
+  function saveZipOne(f, flip) {
     if (!zipRole(f)) return;
-    downloads.enqueue({ label: `ThePosterDB ZIP · ${item.title}`, items: [zipQueueItem(f, false)], onFinish: () => {} });
+    downloads.enqueue({ label: `ThePosterDB ZIP · ${item.title}`, items: [zipQueueItem(f, false, flip)], onFinish: () => {} });
   }
 
   function saveZipAll(onlyMissing) {
@@ -526,8 +541,14 @@
     </div>
 
     <div class="g-controls">
-      <span class="tertiary save-hint pointer-only">Click a poster to save it</span>
-      <span class="tertiary save-hint touch-only">Tap a poster to save it · swipe right to go back</span>
+      {#if mirror}
+        <span class="save-hint mirror-hint pointer-only">Click a poster to flip and save it</span>
+        <span class="save-hint mirror-hint touch-only">Tap a poster to flip and save it</span>
+      {:else}
+        <span class="tertiary save-hint pointer-only">Click a poster to save it · Alt-click to flip and save</span>
+        <span class="tertiary save-hint touch-only">Tap a poster to save it · swipe right to go back</span>
+      {/if}
+      <FlipButton bind:active={mirror} />
       <div class="grid-size">
         {#each GRID_SIZES as gs (gs.id)}
           <button class="gs-btn" class:active={localGrid === gs.id} title={`${gs.name} (Ctrl+${gs.shortcut})`}
@@ -759,11 +780,12 @@
           <div class="cell-wrap">
             <button
               class="cell"
+              class:mirrored={mirror}
               class:saved={statusOf(p) === 'saved'}
               class:failed={statusOf(p) === 'failed'}
               class:have={!showCredit && !!files?.length && statusOf(p) !== 'saved'}
               disabled={statusOf(p) === 'saving' || statusOf(p) === 'queued'}
-              onclick={() => saveOne(p)}
+              onclick={(e) => saveOne(p, takeFlip(e))}
               title={cellTitle(p)}
             >
               {#if p.thumbnail}
@@ -805,12 +827,13 @@
           <div class="cell-wrap">
             <button
               class="cell"
+              class:mirrored={mirror && matched}
               class:saved={st === 'saved'}
               class:failed={st === 'failed'}
               class:have={!!onDisk?.length && st !== 'saved'}
               class:other={!matched}
               disabled={!matched || st === 'saving' || st === 'queued'}
-              onclick={() => saveZipOne(f)}
+              onclick={(e) => saveZipOne(f, takeFlip(e))}
               title={matched ? (onDisk?.length ? `Already on disk as ${onDisk[0].name}` : `Save as ${zipFileName(f)}`) : `${f.fileName}: not this title`}
             >
               <img src={api.tpdbZipPreviewUrl(zip.id, f.index)} alt={f.title} loading="lazy" />
@@ -854,6 +877,10 @@
   .g-title .source-badge { margin-right: 8px; vertical-align: 2px; }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
+  .mirror-hint { color: var(--accent); }
+  /* Preview of the flip: only the image is mirrored, not its labels. */
+  .cell.mirrored img { transform: scaleX(-1); }
+  .cell.mirrored { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
   .grid-size { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
   .gs-btn {
     background: var(--bg-elevated); border: none; border-right: 1px solid var(--border);

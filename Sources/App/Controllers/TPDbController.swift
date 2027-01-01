@@ -62,6 +62,8 @@ struct TPDbDownloadRequest: Content {
     /// Set when saving a film's poster from a collection set: the file then
     /// goes to that film's folder.
     let film: Bool?
+    /// Mirror horizontally (default false).
+    let flip: Bool?
     let onConflict: String?
 }
 
@@ -74,6 +76,8 @@ struct TPDbZipSaveRequest: Content {
     let title: String
     let year: String
     let tmdbId: Int
+    /// Mirror horizontally (default false).
+    let flip: Bool?
     let onConflict: String?
 }
 
@@ -253,8 +257,8 @@ struct TPDbController: RouteCollection {
                                 year: yearText, kind: .poster, season: nil)
         }
 
-        return try await Self.save(req: req, state: state, target: target, onConflict: body.onConflict,
-                                   source: "poster \(body.posterId)") {
+        return try await Self.save(req: req, state: state, target: target, flip: body.flip ?? false,
+                                   onConflict: body.onConflict, source: "poster \(body.posterId)") {
             try await Self.run { try await state.tpdb.original(posterId: body.posterId) }
         }
     }
@@ -337,8 +341,8 @@ struct TPDbController: RouteCollection {
             mediaType: try Self.mediaType(body.mediaType), tmdbId: body.tmdbId,
             title: body.title, year: body.year, kind: kind, season: body.season
         )
-        return try await Self.save(req: req, state: state, target: target, onConflict: body.onConflict,
-                                   source: "ZIP file \(file.entry.fileName)") {
+        return try await Self.save(req: req, state: state, target: target, flip: body.flip ?? false,
+                                   onConflict: body.onConflict, source: "ZIP file \(file.entry.fileName)") {
             try Data(contentsOf: file.url)
         }
     }
@@ -368,7 +372,8 @@ struct TPDbController: RouteCollection {
     /// conflict rules as Mediux saves. `fetch` runs only once it is known the
     /// file will be written.
     static func save(
-        req: Request, state: AppState, target: SaveTarget, onConflict: String?, source: String,
+        req: Request, state: AppState, target: SaveTarget, flip: Bool,
+        onConflict: String?, source: String,
         fetch: () async throws -> Data
     ) async throws -> Response {
         guard target.tmdbId > 0 else { throw Abort(.badRequest, reason: "Invalid TMDB id.") }
@@ -406,7 +411,7 @@ struct TPDbController: RouteCollection {
         }
 
         let original = try await fetch()
-        let processed = try await state.imageProcessor.convert(original, to: "jpg")
+        let processed = try await state.imageProcessor.convert(original, to: "jpg", flip: flip)
         let fileName = "\(baseName).\(processed.fileExtension)"
         var replaced: [String] = []
         let overwrite = (mode == .overwrite)

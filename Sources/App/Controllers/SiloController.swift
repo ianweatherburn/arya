@@ -7,7 +7,8 @@
 //
 //  GET  /api/silo/status         { configured, server }
 //  POST /api/silo/scan           resolve the Silo item, scan assets, task list
-//  POST /api/silo/upload         send the selected tasks to Silo
+//  POST /api/silo/upload         send the selected tasks to Silo; replies
+//                                image by image (see UploadProgress.swift)
 //  POST /api/settings/test/silo  check the saved server URL and API key
 //  GET  /silo-fetch/:token       PUBLIC. Serves one title card to Silo while
 //                                a single apply call is in flight (Silo can
@@ -62,12 +63,6 @@ struct SiloScanResponse: Content {
 
 struct SiloUploadRequest: Content {
     let tasks: [SiloTaskDTO]
-}
-
-struct SiloUploadResponse: Content {
-    let results: [PlexUploadResultDTO]
-    let completed: Int
-    let failed: Int
 }
 
 // MARK: - Controller
@@ -302,7 +297,7 @@ struct SiloController: RouteCollection {
     // MARK: - Upload
 
     @Sendable
-    func upload(req: Request) async throws -> SiloUploadResponse {
+    func upload(req: Request) async throws -> Response {
         let state = try req.appStateOrAbort()
         let body = try req.content.decode(SiloUploadRequest.self)
         guard !body.tasks.isEmpty else {
@@ -323,38 +318,42 @@ struct SiloController: RouteCollection {
             server: conn.siloServer, apiKey: key, callbackBase: callbackBase
         )
 
-        var results: [PlexUploadResultDTO] = []
-        for task in body.tasks {
-            func done(_ error: String?) {
-                results.append(PlexUploadResultDTO(taskId: task.taskId, displayName: task.displayName,
-                                                   success: error == nil, error: error))
+        let (tasks, logger) = (body.tasks, req.logger)
+        return UploadProgressResponse.make { reporter in
+            for task in tasks {
+                await reporter.start(task.taskId)
+                let failure = await Self.send(task, with: sender, assetRoot: assetRoot)
+                await reporter.result(PlexUploadResultDTO(
+                    taskId: task.taskId, displayName: task.displayName, success: failure == nil, error: failure
+                ))
             }
-            // The path comes from the browser: only files under the asset
-            // folder may be sent anywhere.
-            let path = URL(fileURLWithPath: task.filePath).standardizedFileURL.path
-            guard path.hasPrefix(assetRoot + "/"), FileManager.default.fileExists(atPath: path) else {
-                done("File is not under the asset folder or no longer exists.")
-                continue
-            }
-            guard let type = AssetType(rawValue: task.type) else {
-                done("Unknown asset type '\(task.type)'.")
-                continue
-            }
-            do {
-                try await sender.send(type: type, contentId: task.contentId, path: path)
-                done(nil)
-            } catch let error as SiloArtworkSender.SendError {
-                done(error.description)
-            } catch let error as SiloService.SiloError {
-                done(sender.message(for: error, type: type))
-            } catch {
-                done(error.localizedDescription)
-            }
+            let sent = await reporter.completed
+            logger.info("Update Silo: \(sent) of \(tasks.count) asset(s) sent.")
+            await reporter.done(overlayRemoved: false)
         }
+    }
 
-        let completed = results.filter { $0.success }.count
-        req.logger.info("Update Silo: \(completed) of \(results.count) asset(s) sent.")
-        return SiloUploadResponse(results: results, completed: completed, failed: results.count - completed)
+    /// Sends one image; returns what went wrong, or nil.
+    private static func send(_ task: SiloTaskDTO, with sender: SiloArtworkSender, assetRoot: String) async -> String? {
+        // The path comes from the browser: only files under the asset
+        // folder may be sent anywhere.
+        let path = URL(fileURLWithPath: task.filePath).standardizedFileURL.path
+        guard path.hasPrefix(assetRoot + "/"), FileManager.default.fileExists(atPath: path) else {
+            return "File is not under the asset folder or no longer exists."
+        }
+        guard let type = AssetType(rawValue: task.type) else {
+            return "Unknown asset type '\(task.type)'."
+        }
+        do {
+            try await sender.send(type: type, contentId: task.contentId, path: path)
+            return nil
+        } catch let error as SiloArtworkSender.SendError {
+            return error.description
+        } catch let error as SiloService.SiloError {
+            return sender.message(for: error, type: type)
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     /// The base URL Silo uses to fetch title cards from this app: the

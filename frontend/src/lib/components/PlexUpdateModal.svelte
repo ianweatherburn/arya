@@ -13,7 +13,11 @@
   // those controls are Plex-only; the scan → select → upload flow is shared.
   // 'both' scans and uploads to Plex and Silo side by side: Silo's tasks are
   // tagged server: 'silo' and listed in their own group.
-  let { item, mediaType, target = 'plex', onClose } = $props();
+  let { item: openedFor, mediaType: openedType, target = 'plex', onClose } = $props();
+  // Kept from when the dialog opened: an upload finishes, and reports, after
+  // the dialog is closed, when the props have been cleared.
+  const item = openedFor;
+  const mediaType = openedType;
   const isSilo = target === 'silo';
   const isBoth = target === 'both';
   const targetName = isBoth ? 'Plex and Silo' : isSilo ? 'Silo' : 'Plex';
@@ -475,14 +479,85 @@
 
   const selectedCount = $derived(Object.values(selected).filter(Boolean).length);
 
+  // ---- Uploading -----------------------------------------------------------
+  // The server reports each image as it starts and finishes. progress holds
+  // { state: 'waiting' | 'uploading' | 'done' | 'failed', error } by taskId.
+  let uploading = $state([]);              // the tasks being sent
+  let progress = $state({});
+  let preparing = $state(false);           // Plex: removing the Overlay label
+  let toggledWhileUploading = $state({});  // sections opened or closed by hand
+  const stateOf = (t) => progress[t.taskId]?.state ?? 'waiting';
+
+  function onUploadEvent(e) {
+    if (e.event === 'preparing') preparing = true;
+    else if (e.event === 'start') {
+      // Only Plex prepares, and it does so before its first image.
+      if (serverOf(uploading.find((t) => t.taskId === e.taskId) ?? {}) === 'plex') preparing = false;
+      progress[e.taskId] = { state: 'uploading' };
+    } else if (e.event === 'result') {
+      progress[e.result.taskId] = { state: e.result.success ? 'done' : 'failed', error: e.result.error };
+    }
+  }
+
+  function tally(list) {
+    const n = { total: list.length, done: 0, failed: 0, current: null };
+    for (const t of list) {
+      const st = stateOf(t);
+      if (st === 'done') n.done++;
+      else if (st === 'failed') n.failed++;
+      else if (st === 'uploading') n.current = t;
+    }
+    return { ...n, finished: n.done + n.failed };
+  }
+
+  const uploadTally = $derived(tally(uploading));
+  // One line per server: both run at the same time in Update Servers.
+  const serverTallies = $derived(
+    serverIds.map((id) => ({ id, name: NAMES[id], ...tally(uploading.filter((t) => serverOf(t) === id)) }))
+      .filter((s) => s.total > 0)
+  );
+  // A short list is shown in full. In a long one the section being sent is
+  // open, as is any with a failure, so the current image stays in view.
+  const uploadGroups = $derived(
+    buildGroups(uploading).map((g) => ({
+      ...g,
+      sections: g.sections.map((x) => {
+        const n = tally(x.tasks);
+        const open = toggledWhileUploading[x.key] ?? (uploading.length <= 25 || !!n.current || n.failed > 0);
+        return { ...x, ...n, open };
+      })
+    }))
+  );
+
+  function currentLabel(s) {
+    if (s.id === 'plex' && preparing) return 'Removing the Overlay label…';
+    if (s.current) return `${shortName(s.current)}${s.current.isUHD ? ' (4K)' : ''}`;
+    return s.finished === s.total ? 'Finished' : 'Starting…';
+  }
+
+  // Images the server did not confirm because the connection was cut.
+  function unconfirmed(list, res) {
+    if (!res.interrupted) return res;
+    const known = new Set(res.results.map((r) => r.taskId));
+    const lost = list.filter((t) => !known.has(t.taskId)).map((t) => ({
+      taskId: t.taskId, displayName: t.displayName, success: false,
+      error: 'The connection was lost before this was confirmed. It may still have been sent.'
+    }));
+    return { ...res, results: [...res.results, ...lost], failed: res.failed + lost.length };
+  }
+
   async function runUpload() {
     const chosen = tasks.filter((t) => selected[t.taskId]);
     if (chosen.length === 0) return;
+    uploading = chosen;
+    progress = {};
+    preparing = false;
+    toggledWhileUploading = {};
     phase = 'uploading';
     error = null;
     try {
       const res = isBoth ? await uploadBoth(chosen)
-        : isSilo ? await api.siloUpload(chosen) : await api.plexUpload(chosen);
+        : unconfirmed(chosen, await (isSilo ? api.siloUpload : api.plexUpload)(chosen, onUploadEvent));
       results = res.results;
       settleSent();
       // Results: Artwork open, seasons collapsed, except any with failures.
@@ -516,12 +591,11 @@
     const run = async (name, list, call) => {
       if (!list.length) return null;
       try {
-        return { name, ...(await call(list)) };
+        return { name, ...unconfirmed(list, await call(list, onUploadEvent)) };
       } catch (e) {
-        return {
-          name, completed: 0, failed: list.length,
-          results: list.map((t) => ({ taskId: t.taskId, displayName: t.displayName, success: false, error: e.message }))
-        };
+        const failed = list.map((t) => ({ taskId: t.taskId, displayName: t.displayName, success: false, error: e.message }));
+        for (const result of failed) onUploadEvent({ event: 'result', result });
+        return { name, completed: 0, failed: list.length, results: failed };
       }
     };
     const perServer = (await Promise.all([
@@ -749,7 +823,69 @@
           </button>
         </div>
       {:else if phase === 'uploading'}
-        <div class="center"><div class="spinner"></div><span class="muted">Uploading…</span></div>
+        <div class="up-head">
+          <div class="up-total">
+            <span class="up-count">{uploadTally.done} of {uploadTally.total} uploaded</span>
+            {#if uploadTally.failed > 0}<span class="bad-text">{uploadTally.failed} failed</span>{/if}
+          </div>
+          {#each serverTallies as s (s.id)}
+            {@const pct = Math.round((s.finished / s.total) * 100)}
+            <div class="up-server">
+              <div class="up-line">
+                {#if s.finished < s.total}<span class="mini-spinner"></span>
+                {:else}<span class="result-icon" class:ok={!s.failed} class:bad={s.failed > 0}><Icon name={s.failed ? 'close' : 'check'} size={14} /></span>{/if}
+                <span class="up-name">{s.name}</span>
+                <span class="muted up-current">{currentLabel(s)}</span>
+                <span class="tertiary up-num">{s.done} of {s.total}</span>
+              </div>
+              <div class="up-bar" role="progressbar" aria-label={`${s.name} upload`} aria-valuemin="0" aria-valuemax={s.total} aria-valuenow={s.finished}>
+                <div class="up-fill" style={`width: ${pct}%`}></div>
+              </div>
+            </div>
+          {/each}
+          <div class="tertiary up-note">You can close this dialog; the upload carries on.</div>
+        </div>
+        <div class="groups">
+          {#each uploadGroups as g (g.key)}
+            <section class="group">
+              {#if uploadGroups.length > 1}
+                <div class="group-head"><span class="group-title">{g.label}</span></div>
+              {/if}
+              {#each g.sections as sec (sec.key)}
+                <div class="section" class:open={sec.open}>
+                  <div class="sec-head">
+                    <button type="button" class="sec-toggle" aria-expanded={sec.open}
+                      onclick={() => (toggledWhileUploading[sec.key] = !sec.open)}>
+                      <span class="chev" class:open={sec.open}><Icon name="chevron" size={14} /></span>
+                      <span class="sec-title">{sec.label}</span>
+                      <span class="tertiary sec-count">
+                        {#if sec.failed > 0}<span class="bad-text">{sec.failed} failed</span> ·{' '}{/if}{sec.done} of {sec.total} uploaded
+                      </span>
+                    </button>
+                  </div>
+                  {#if sec.open}
+                    <div class="task-list">
+                      {#each sec.tasks as t (t.taskId)}
+                        {@const st = stateOf(t)}
+                        <div class="result up-item" class:waiting={st === 'waiting'} data-state={st}>
+                          <span class="up-icon">
+                            {#if st === 'uploading'}<span class="mini-spinner"></span>
+                            {:else if st === 'waiting'}<Icon name="clock" size={14} />
+                            {:else}<span class="result-icon" class:ok={st === 'done'} class:bad={st === 'failed'}>
+                              <Icon name={st === 'done' ? 'check' : 'close'} size={14} /></span>{/if}
+                          </span>
+                          <span class="task-name">{shortName(t)}</span>
+                          {#if st === 'failed'}<span class="tertiary up-error">{progress[t.taskId].error}</span>
+                          {:else}<span class="tertiary up-state">{st === 'done' ? 'Uploaded' : st === 'uploading' ? 'Uploading…' : 'Waiting'}</span>{/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </section>
+          {/each}
+        </div>
       {:else if phase === 'done'}
         <div class="done-bar">
           <span class="done-summary">
@@ -774,7 +910,7 @@
                       <span class="chev" class:open><Icon name="chevron" size={14} /></span>
                       <span class="sec-title">{sec.label}</span>
                       <span class="tertiary sec-count">
-                        {#if sec.failed > 0}<span class="bad-text">{sec.failed} failed</span> · {/if}{sec.tasks.length - sec.failed} of {sec.tasks.length} updated
+                        {#if sec.failed > 0}<span class="bad-text">{sec.failed} failed</span> ·{' '}{/if}{sec.tasks.length - sec.failed} of {sec.tasks.length} updated
                       </span>
                     </button>
                   </div>
@@ -914,6 +1050,26 @@
   .task-name { flex-shrink: 0; }
   .task-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
   .result-icon { display: inline-flex; }
+  /* Upload progress: the totals stay in view while the list scrolls. */
+  .up-head {
+    position: sticky; top: -18px; z-index: 1; margin: -18px -18px 14px; padding: 14px 18px 12px;
+    background: var(--bg-elevated); border-bottom: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .up-total { display: flex; align-items: baseline; gap: 10px; font-size: 13px; }
+  .up-count { font-size: 15px; font-weight: 600; }
+  .up-line { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 5px; }
+  .up-name { font-weight: 500; }
+  .up-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .up-num { margin-left: auto; flex-shrink: 0; font-size: 12px; }
+  .up-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+  .up-fill { height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.25s ease-out; }
+  .up-note { font-size: 11px; }
+  .up-item { font-size: 13px; }
+  .up-item.waiting .task-name, .up-item.waiting .up-icon { opacity: 0.55; }
+  .up-icon { display: inline-flex; width: 16px; justify-content: center; flex-shrink: 0; }
+  .up-state { margin-left: auto; font-size: 12px; }
+  .up-error { font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
   .done-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
     margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border-subtle);

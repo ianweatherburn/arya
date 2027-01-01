@@ -4,6 +4,16 @@
 
 export const RELEASES = [
   {
+    version: '1.86',
+    date: 'January 2027',
+    changes: [
+      'Flip works in the Mediux and ThePosterDB galleries too, ZIP imports included: turn on Flip, or Alt-click, to save that one image mirrored.',
+      'Updating Plex or Silo shows each image as it is sent: waiting, uploading, uploaded or failed (and why), with a count for every season and a progress bar for each server.',
+      'Closing the update dialog during an upload no longer loses the notice at the end, and the images that arrived are no longer offered again.',
+      'Images that have to be re-encoded (flipped, or converted to JPEG) are saved at JPEG quality 85. TMDB flips used 60 before.'
+    ]
+  },
+  {
     version: '1.85',
     date: 'December 2026',
     changes: [

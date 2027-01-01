@@ -340,23 +340,12 @@ struct PlexUpdateService: Sendable {
 
     // MARK: - Stage 3: upload
 
-    struct UploadResult: Sendable {
-        let taskId: String
-        let displayName: String
-        let success: Bool
-        let error: String?
-    }
-
-    struct UploadOutcome: Sendable {
-        let results: [UploadResult]
-        let overlayRemoved: Bool
-    }
-
     /// Uploads the selected tasks. Before uploading a show or movie poster the
-    /// "Overlay" label is removed from that show/movie.
+    /// "Overlay" label is removed from that show/movie. Each image is
+    /// reported as it starts and as it finishes.
     func upload(
-        server: String, token: String, tasks selected: [CandidateTask]
-    ) async -> UploadOutcome {
+        server: String, token: String, tasks selected: [CandidateTask], reporter: UploadReporter
+    ) async {
         var overlayRemoved = false
 
         // Overlay removal precedes poster uploads.
@@ -384,6 +373,7 @@ struct PlexUpdateService: Sendable {
 
             let key = "\(task.sectionId)|\(task.ratingKey)"
             guard seen.insert(key).inserted else { continue }
+            if seen.count == 1 { await reporter.preparing() }
 
             do {
                 let removed = try await plex.removeOverlayLabelIfPresent(
@@ -397,20 +387,20 @@ struct PlexUpdateService: Sendable {
         }
 
         // Sequential uploads.
-        var results: [UploadResult] = []
         for task in selected {
+            await reporter.start(task.taskId)
+            var failure: String?
             do {
                 try await send(server: server, token: token, task: task)
-                results.append(UploadResult(taskId: task.taskId, displayName: task.displayName, success: true, error: nil))
             } catch {
-                results.append(UploadResult(
-                    taskId: task.taskId, displayName: task.displayName,
-                    success: false, error: error.localizedDescription
-                ))
+                failure = error.localizedDescription
             }
+            await reporter.result(PlexUploadResultDTO(
+                taskId: task.taskId, displayName: task.displayName, success: failure == nil, error: failure
+            ))
         }
 
-        return UploadOutcome(results: results, overlayRemoved: overlayRemoved)
+        await reporter.done(overlayRemoved: overlayRemoved)
     }
 
     /// Uploads one asset into its Plex slot. No Overlay handling: see upload().
