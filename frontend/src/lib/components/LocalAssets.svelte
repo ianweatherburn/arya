@@ -292,43 +292,6 @@
 {/snippet}
 
 <div class="local">
-  <div class="bar">
-    <span class="folder tertiary" title={data?.folder ?? ''}>
-      {#if data}
-        {data.found ? '' : 'No local folder yet · '}<FolderPath path={data.folder} {mediaType} />
-      {:else}
-        Local artwork
-      {/if}
-    </span>
-    <div class="bar-actions">
-      {#if selecting}
-        <span class="sel-count">{pickedPaths.length} selected</span>
-        <button class="btn btn-ghost small-btn" onclick={stopSelecting} disabled={deleting}>Cancel</button>
-        <button
-          class="btn small-btn danger-btn"
-          onclick={deletePicked}
-          disabled={pickedPaths.length === 0 || deleting}
-        >
-          {#if deleting}<span class="spinner small"></span>{:else}<Icon name="trash" size={14} />{/if}
-          Delete
-        </button>
-      {:else}
-        {#if data?.found}
-          <button class="btn btn-ghost small-btn" onclick={startSelecting} title="Select images to delete">
-            <Icon name="check" size={14} /> Select
-          </button>
-        {/if}
-        <button class="btn btn-ghost small-btn" onclick={load} disabled={loading} title="Re-read the local folder">
-          {#if loading}<span class="spinner small"></span>{:else}<Icon name="refresh" size={15} />{/if}
-          Refresh
-        </button>
-      {/if}
-    </div>
-  </div>
-  {#if selecting}
-    <div class="sel-hint tertiary">Tap images to select them, then Delete.</div>
-  {/if}
-
   {#if error}
     <div class="err">{error}</div>
   {:else if !data}
@@ -439,6 +402,47 @@
       </span>
     </div>
   {/if}
+
+  <!-- Last: the folder, and what can be done with it. While selecting it
+       stays on screen, so Delete is in reach from any image. -->
+  <div class="foot" class:selecting>
+    {#if selecting}
+      <div class="sel-hint tertiary">Tap images to select them, then Delete.</div>
+    {/if}
+    <div class="bar">
+      <span class="folder tertiary" title={data?.folder ?? ''}>
+        {#if data}
+          {data.found ? '' : 'No local folder yet · '}<FolderPath path={data.folder} {mediaType} />
+        {:else}
+          Local artwork
+        {/if}
+      </span>
+      <div class="bar-actions">
+        {#if selecting}
+          <span class="sel-count">{pickedPaths.length} selected</span>
+          <button class="btn btn-ghost small-btn" onclick={stopSelecting} disabled={deleting}>Cancel</button>
+          <button
+            class="btn small-btn danger-btn"
+            onclick={deletePicked}
+            disabled={pickedPaths.length === 0 || deleting}
+          >
+            {#if deleting}<span class="spinner small"></span>{:else}<Icon name="trash" size={14} />{/if}
+            Delete
+          </button>
+        {:else}
+          {#if data?.found}
+            <button class="btn btn-ghost small-btn" onclick={startSelecting} title="Select images to delete">
+              <Icon name="check" size={14} /> Select
+            </button>
+          {/if}
+          <button class="btn btn-ghost small-btn" onclick={load} disabled={loading} title="Re-read the local folder">
+            {#if loading}<span class="spinner small"></span>{:else}<Icon name="refresh" size={15} />{/if}
+            Refresh
+          </button>
+        {/if}
+      </div>
+    </div>
+  </div>
 </div>
 
 {#if viewing && viewingItems.length > 0}
@@ -458,14 +462,21 @@
     background: var(--bg);
     padding: 6px 12px 4px;
   }
+  /* The first section starts the panel: no line above it. */
+  .local > :global(.section:first-child) { border-top: none; }
+  .foot { margin-top: 8px; }
+  .foot.selecting {
+    position: sticky; bottom: 0; z-index: 5; margin: 8px -12px -4px; padding: 8px 12px max(4px, env(safe-area-inset-bottom));
+    background: var(--bg); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius);
+  }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 0 6px; }
   .folder { font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .bar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .small-btn { padding: 4px 9px; font-size: 12px; }
-  .danger-btn { background: var(--danger); border-color: var(--danger); color: #fff; }
-  .danger-btn:hover:not(:disabled) { background: #c84444; border-color: #c84444; }
+  .danger-btn { background: var(--danger-fill); border-color: var(--danger-fill); color: #fff; }
+  .danger-btn:hover:not(:disabled) { background: #b53333; border-color: #b53333; }
   .sel-count { font-size: 12px; color: var(--text-secondary); margin-right: 2px; }
-  .sel-hint { font-size: 12px; margin: -2px 0 6px; }
+  .sel-hint { font-size: 12px; margin: 0 0 4px; }
   .spinner.small { width: 13px; height: 13px; border-width: 2px; }
   .center { display: flex; justify-content: center; padding: 24px; }
   .note { font-size: 13px; padding: 10px 0 12px; }
@@ -546,6 +557,8 @@
     .local { padding: 6px 10px 4px; }
     .bar { flex-wrap: wrap; }
     .folder { flex-basis: 100%; }
+    .foot.selecting { margin: 8px -10px -4px; padding-left: 10px; padding-right: 10px; }
+    .foot.selecting .folder { display: none; }
     .bar-actions { margin-left: auto; }
     .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 10px; }
     .slots .tile.poster, .slots .tile.square { width: auto; }

@@ -160,8 +160,9 @@ The ↻ button refreshes it straight away.
 swipe right; on a computer, press **Esc**. The browser's own back button works too. Tapping the logo or clearing the search box starts again from the top.
 
 Each result has a row of buttons for every artwork source, and buttons to update your servers. The folder icon
-shows the artwork already saved for that title. Tap an image to view it full screen, or use **Select** to
-delete files. Below the artwork, Arya lists what Mediux has for the title that you haven't downloaded, with links to it.
+shows the artwork already saved for that title. Tap an image to view it full screen. Below the artwork, Arya lists
+what Mediux has for the title that you haven't downloaded, with links to it. At the bottom are the folder's name,
+**Select** to delete files, and **Refresh** to read the folder again.
 
 On a phone, the sources sit side by side and one is open at a time. Tap **TMDB**, **Mediux** or **TPDb** to see its
 buttons, and the arrow on the chosen one to open the title on that website. **Settings > General** has the

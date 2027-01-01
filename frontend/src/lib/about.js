@@ -4,6 +4,13 @@
 
 export const RELEASES = [
   {
+    version: '1.92',
+    date: 'January 2027',
+    changes: [
+      'The folder name, Select and Refresh are now at the bottom of a title\'s artwork. While you select images, Delete stays on screen.'
+    ]
+  },
+  {
     version: '1.91',
     date: 'January 2027',
     changes: [
