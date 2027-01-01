@@ -163,9 +163,13 @@ Each result has a row of buttons for every artwork source, and buttons to update
 shows the artwork already saved for that title. Tap an image to view it full screen, or use **Select** to
 delete files.
 
-The **TMDB**, **Mediux** and **TPDb** logos open the title on those websites, and so does the `{tmdb-ID}` in its folder
-name, on TMDB. ThePosterDB has its own IDs. If Arya may read its website, it finds the title first, which can take
-a few seconds the first time. Otherwise the logo opens a search there.
+On a phone, the sources sit side by side and one is open at a time. Tap **TMDB**, **Mediux** or **TPDb** to see its
+buttons, and the arrow on the chosen one to open the title on that website. **Settings > General** has the
+source to start with.
+
+On a wider screen, the **TMDB**, **Mediux** and **TPDb** logos open the title on those websites. The `{tmdb-ID}` in a folder name
+opens it on TMDB. ThePosterDB has its own IDs. If Arya may read its website, it finds the title first, which can take
+a few seconds the first time. Otherwise a search there opens.
 
 ### Save artwork
 
@@ -273,8 +277,8 @@ Open Settings with the gear icon. **Save** applies the changes on every tab.
 
 <img src="docs/images/settings-general.webp" alt="Settings, General tab" width="620">
 
-- **Display:** grid size, TMDB IDs under posters, artwork previews before an update, and whether the first result
-  opens its saved artwork.
+- **Display:** grid size, TMDB IDs under posters, artwork previews before an update, whether the first result
+  opens its saved artwork, and the artwork source a phone starts with.
 - **Saving and updates:** overwrite without asking, always include the 4K library, and combine the two update
   buttons.
 - **Library posters:** the starting order for shows, movies and collections, and the refresh interval in minutes

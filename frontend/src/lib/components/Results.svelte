@@ -4,6 +4,8 @@
   import Icon from './Icon.svelte';
   import Segment from './Segment.svelte';
   import SourceBadge from './SourceBadge.svelte';
+  import SourceTabs from './SourceTabs.svelte';
+  import { viewport } from '../stores/viewport.svelte.js';
   import { tmdbUrl, mediuxUrl, tpdbSearchUrl, openOnTpdb } from '../links.js';
   import LocalAssets from './LocalAssets.svelte';
   import { toasts } from '../stores/toast.svelte.js';
@@ -12,7 +14,7 @@
 
   let {
     results = [], mediaType, query = '', showTmdbId = false, showFirstLocal = false, mediuxEnabled = false, plexEnabled = true, siloEnabled = false, combineUpdates = false,
-    tmdbEnabled = true, tpdb = { enabled: false, scrape: false, zip: false },
+    tmdbEnabled = true, phoneSource = 'tmdb', tpdb = { enabled: false, scrape: false, zip: false },
     localRefreshKey = 0, pumUrl = '',
     onOpenGallery, onOpenMediux, onOpenTpdb, onPlexUpdate, onSiloUpdate, onServersUpdate, onEditTags
   } = $props();
@@ -85,7 +87,6 @@
     { kind: 'all', label: 'Sets' }
   ];
   const mediuxButtons = $derived(MEDIUX_BUTTONS.filter((b) => !b.tvOnly || mediaType === 'tv'));
-  const mediuxHint = 'Mediux is off: turn on "Enable Mediux" in Settings.';
 
   // ThePosterDB has posters only (title posters, show covers, season
   // posters, collection posters). Posters and Sets read its website; ZIP
@@ -98,6 +99,23 @@
     ] : []),
     ...(tpdb.zip ? [{ view: 'zip', label: 'Import ZIP', short: 'ZIP', title: 'Save posters from a ThePosterDB set ZIP' }] : [])
   ]);
+
+  // The artwork sources that are on, with the title's address on each website.
+  const sourcesOf = (item) => [
+    ...(tmdbEnabled ? [{ id: 'tmdb', name: 'TMDB', href: tmdbUrl(mediaType, item.id, 'poster'), title: "This title's artwork on TMDB" }] : []),
+    ...(mediuxEnabled ? [{ id: 'mediux', name: 'Mediux', href: mediuxUrl(mediaType, item.id), title: 'This title on Mediux' }] : []),
+    ...(tpdb.enabled && tpdbButtons.length ? [{
+      id: 'tpdb', name: 'TPDb', href: tpdbSearchUrl(mediaType, item.title), title: 'This title on ThePosterDB',
+      onclick: tpdb.scrape ? (e) => openOnTpdb(e, mediaType, item) : undefined
+    }] : [])
+  ];
+  // Phones show one of them: the one tapped for this title, else the one
+  // preferred in Settings, else the first that is on.
+  let chosen = $state({}); // TMDB id -> source
+  function sourceFor(item, sources) {
+    const on = (id) => sources.some((s) => s.id === id);
+    return [chosen[item.id], phoneSource].find(on) ?? sources[0]?.id;
+  }
 
   // Click-to-copy on the title, the year and the TMDB ID under the poster:
   // a plain click copies just that piece; Option/Alt+click on any of them
@@ -153,6 +171,30 @@
     }
   }
 </script>
+
+{#snippet sourceButtons(source, item)}
+  <div class="actions">
+    {#if source === 'tmdb'}
+      <button class="btn" onclick={() => onOpenGallery?.(item, 'poster')}>Posters</button>
+      <button class="btn" onclick={() => onOpenGallery?.(item, 'backdrop')}>Backdrops</button>
+      {#if mediaType !== 'collection'}
+        <!-- TMDB has no logos for collections. -->
+        <button class="btn" onclick={() => onOpenGallery?.(item, 'logo')}>Logos</button>
+      {/if}
+    {:else if source === 'mediux'}
+      {#each mediuxButtons as b (b.kind)}
+        <button class="btn" title={b.kind === 'all' ? 'Browse Mediux sets' : `${b.label} on Mediux`}
+          onclick={() => onOpenMediux?.(item, b.kind)}
+        ><span class="lbl-full">{b.label}</span><span class="lbl-short">{b.short ?? b.label}</span></button>
+      {/each}
+    {:else}
+      {#each tpdbButtons as b (b.view)}
+        <button class="btn" title={b.title} onclick={() => onOpenTpdb?.(item, b.view)}
+        ><span class="lbl-full">{b.label}</span><span class="lbl-short">{b.short ?? b.label}</span></button>
+      {/each}
+    {/if}
+  </div>
+{/snippet}
 
 {#if results.length === 0}
   <div class="empty tertiary">No results. Try a different search.</div>
@@ -249,49 +291,22 @@
                width; on desktop the grid places it under the text as before. -->
           <div class="button-area">
            <div class="sources">
-          {#if tmdbEnabled}
-          <div class="source-row">
-            <SourceBadge source="tmdb" href={tmdbUrl(mediaType, item.id, 'poster')} title="This title's artwork on TMDB">TMDB</SourceBadge>
-            <div class="actions">
-              <button class="btn" onclick={() => onOpenGallery?.(item, 'poster')}>Posters</button>
-              <button class="btn" onclick={() => onOpenGallery?.(item, 'backdrop')}>Backdrops</button>
-              {#if mediaType !== 'collection'}
-                <!-- TMDB has no logos for collections. -->
-                <button class="btn" onclick={() => onOpenGallery?.(item, 'logo')}>Logos</button>
-              {/if}
-            </div>
-          </div>
-          {/if}
-
-          {#if mediuxEnabled}
-          <div class="source-row">
-              <SourceBadge source="mediux" href={mediuxUrl(mediaType, item.id)} title="This title on Mediux">Mediux</SourceBadge>
-              <div class="actions">
-                {#each mediuxButtons as b (b.kind)}
-                  <button
-                    class="btn"
-                    disabled={!mediuxEnabled}
-                    title={mediuxEnabled ? (b.kind === 'all' ? 'Browse Mediux sets' : `${b.label} on Mediux`) : mediuxHint}
-                    onclick={() => onOpenMediux?.(item, b.kind)}
-                  ><span class="lbl-full">{b.label}</span><span class="lbl-short">{b.short ?? b.label}</span></button>
-                {/each}
+          {#if viewport.narrow}
+            <!-- Phones: one source at a time, to save space. -->
+            {@const sources = sourcesOf(item)}
+            {@const source = sourceFor(item, sources)}
+            {#if source}
+              <SourceTabs {sources} value={source} onChange={(id) => (chosen = { ...chosen, [item.id]: id })} />
+              {@render sourceButtons(source, item)}
+            {/if}
+          {:else}
+            {#each sourcesOf(item) as s (s.id)}
+              <div class="source-row">
+                <SourceBadge source={s.id} href={s.href} title={s.title} onclick={s.onclick}>{s.name}</SourceBadge>
+                {@render sourceButtons(s.id, item)}
               </div>
-            </div>
+            {/each}
           {/if}
-
-          {#if tpdb.enabled && tpdbButtons.length}
-          <div class="source-row">
-              <SourceBadge source="tpdb" href={tpdbSearchUrl(mediaType, item.title)} title="This title on ThePosterDB"
-                onclick={tpdb.scrape ? (e) => openOnTpdb(e, mediaType, item) : undefined}>TPDb</SourceBadge>
-              <div class="actions">
-                {#each tpdbButtons as b (b.view)}
-                  <button class="btn" title={b.title} onclick={() => onOpenTpdb?.(item, b.view)}
-                  ><span class="lbl-full">{b.label}</span><span class="lbl-short">{b.short ?? b.label}</span></button>
-                {/each}
-              </div>
-            </div>
-          {/if}
-          
            </div>
 
            <!-- Update Plex and Update Silo, for the servers that are set up. -->
@@ -461,8 +476,9 @@
 
   /* Phones: poster and text side by side at the top, then the actions at
      full card width. Primary actions (Update Plex, Update Silo) come first
-     as two equal buttons, or one full-width button without Silo; each source's buttons form a tidy 3-column grid
-     under a small source label. */
+     as two equal buttons, or one full-width button without Silo; then the
+     sources side by side (SourceTabs), and the chosen one's buttons in a
+     3-column grid. */
   @media (max-width: 640px) {
     .row { padding: 12px; }
     .row-main { grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; }
@@ -482,7 +498,6 @@
     .side .btn { padding: 10px 8px; }
     .side .btn:only-child { grid-column: 1 / -1; }
     .sources { display: flex; flex-direction: column; gap: 12px; }
-    .source-row { flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 0; }
     .actions {
       width: 100%;
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;

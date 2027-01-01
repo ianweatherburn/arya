@@ -4,6 +4,14 @@
 
 export const RELEASES = [
   {
+    version: '1.90',
+    date: 'January 2027',
+    changes: [
+      'On a phone, TMDB, Mediux and TPDb sit side by side. Tap one to see its buttons; its arrow opens the title on that website.',
+      'New setting: Preferred artwork source on phones, in Settings > General. It starts as TMDB.'
+    ]
+  },
+  {
     version: '1.89',
     date: 'January 2027',
     changes: [

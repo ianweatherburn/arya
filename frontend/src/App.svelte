@@ -53,6 +53,7 @@
   let plexItem = $state(null);
   let serversItem = $state(null);   // Update Servers: Plex and Silo together
   let combineUpdates = $state(false);
+  let phoneSource = $state('tmdb'); // artwork source open first on a phone
   let siloItem = $state(null);
   let tagItem = $state(null);       // Edit genres, collections and labels
   // Update opened from a gallery, for the artwork just saved there.
@@ -122,6 +123,7 @@
       defaultGrid = s.gridSize || 'medium';
       showTmdbId = !!s.showTMDBID;
       combineUpdates = !!s.combineServerUpdates;
+      phoneSource = s.phoneSource || 'tmdb';
       showFirstLocal = s.showFirstResultLocalAssets !== false;
       // Mediux's public API needs no token: on unless turned off in Settings.
       mediuxEnabled = s.mediuxEnabled !== false;
@@ -374,6 +376,7 @@
           pumUrl={plexEnabled ? pumUrl : ''}
           {mediuxEnabled}
           {tmdbEnabled}
+          {phoneSource}
           {tpdb}
           {plexEnabled}
           {siloEnabled}

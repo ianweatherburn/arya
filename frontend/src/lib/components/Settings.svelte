@@ -172,7 +172,7 @@
     )
   );
   const dirtyTabs = $derived({
-    general: !!settings && ['gridSize', 'showTMDBID', 'plexShowAssetPreview', 'overwriteExistingDownloads', 'alwaysUpdate4K', 'showFirstResultLocalAssets', 'gridSortTV', 'gridSortMovie', 'gridSortCollection', 'gridRefreshMinutes', 'scanTitlePause', 'scanImagePause', 'combineServerUpdates']
+    general: !!settings && ['gridSize', 'showTMDBID', 'plexShowAssetPreview', 'overwriteExistingDownloads', 'alwaysUpdate4K', 'showFirstResultLocalAssets', 'gridSortTV', 'gridSortMovie', 'gridSortCollection', 'gridRefreshMinutes', 'scanTitlePause', 'scanImagePause', 'combineServerUpdates', 'phoneSource']
       .some((k) => settings[k] !== JSON.parse(savedSettings || '{}')[k]),
     connections: ['tmdbApiKey', 'plexServer', 'plexToken', 'siloServer', 'siloApiKey'].some((k) => k in connChanges) ||
       (!!settings && ['tmdbEnabled', 'mediuxEnabled', 'mediuxLanguages', 'tpdbEnabled', 'tpdbScrapeEnabled', 'tpdbZipEnabled', 'pumURL'].some((k) => JSON.stringify(settings[k]) !== JSON.stringify(JSON.parse(savedSettings || '{}')[k]))),
@@ -425,6 +425,14 @@
             <span>Show local assets for the first search result</span>
           </label>
           <p class="help indent">Opens the local artwork panel on the top result after each search.</p>
+          <div class="field phone-source">
+            <span class="label">Preferred artwork source on phones</span>
+            <Segment small label="Preferred artwork source on phones" value={settings.phoneSource ?? 'tmdb'}
+              items={[{ id: 'tmdb', title: 'TMDB' }, { id: 'mediux', title: 'Mediux' }, { id: 'tpdb', title: 'ThePosterDB' }]}
+              onChange={(id) => (settings.phoneSource = id)} />
+            <p class="help">A phone shows one source at a time for each title, starting with this one. If it is turned off,
+              the first one that is on is used.</p>
+          </div>
         </section>
 
         <section>

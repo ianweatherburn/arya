@@ -205,6 +205,8 @@ struct SettingsDTO: Content {
     var scanImagePause: Double?
     /// One "Update Servers" button instead of Update Plex + Update Silo.
     var combineServerUpdates: Bool?
+    /// The artwork source open first on a phone: "tmdb", "mediux" or "tpdb".
+    var phoneSource: String?
     var maxHistoryItems: Int
     var maxCachedItems: Int
     var cacheMultiplier: Int
