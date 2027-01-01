@@ -455,7 +455,8 @@
   .actions { display: flex; gap: 8px; flex-wrap: wrap; flex: 1; }
   .button-area { display: flex; gap: 10px; align-items: flex-start; }
   .sources { flex: 1; min-width: 0; }
-  .side { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  /* At the bottom right, level with the last source. */
+  .side { flex: 0 0 auto; align-self: flex-end; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
   .side .btn { justify-content: center; }
   /* Update Plex in Plex gold; Update Silo in the TMDB badge cyan (Silo's
      own #0034FB was too saturated here). Both fills are light enough that
@@ -492,7 +493,7 @@
 
     .button-area { flex-direction: column; align-items: stretch; gap: 12px; }
     .side {
-      order: -1; margin-top: 0;
+      order: -1; margin-top: 0; align-self: stretch;
       display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
     }
     .side .btn { padding: 10px 8px; }

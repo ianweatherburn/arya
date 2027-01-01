@@ -4,6 +4,14 @@
 
 export const RELEASES = [
   {
+    version: '1.91',
+    date: 'January 2027',
+    changes: [
+      'What Mediux has that you have not downloaded is now listed below the artwork on disk, not above it.',
+      'On a computer, the update buttons of a title are at the bottom right, level with the last artwork source.'
+    ]
+  },
+  {
     version: '1.90',
     date: 'January 2027',
     changes: [

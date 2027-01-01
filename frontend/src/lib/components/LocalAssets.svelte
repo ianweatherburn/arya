@@ -329,27 +329,6 @@
     <div class="sel-hint tertiary">Tap images to select them, then Delete.</div>
   {/if}
 
-  {#if mx && mx.total > 0}
-    <div class="mx-banner">
-      <span class="source-badge mediux">Mediux</span>
-      <span class="mx-text">
-        Available but not downloaded:
-        {#each [...mx.art] as slot, i (slot)}
-          {i > 0 ? ', ' : ''}<button type="button" class="mx-link" onclick={() => openMx(SLOT_KIND[slot])}>{SLOT_LABEL[slot].toLowerCase()}</button>
-        {/each}
-        {#if mx.posters.length}
-          {mx.art.size ? ' · ' : ''}<button type="button" class="mx-link" onclick={() => openMx('seasonPoster', mx.posters.length === 1 ? mx.posters[0] : null)}>
-            {mx.posters.length} season {mx.posters.length === 1 ? 'poster' : 'posters'}
-          </button>
-        {/if}
-        {#if mx.cardCount}
-          {mx.art.size || mx.posters.length ? ' · ' : ''}{mx.cardCount} title {mx.cardCount === 1 ? 'card' : 'cards'}
-          ({#each [...mx.cards.entries()] as [sn, eps], i (sn)}{i > 0 ? ', ' : ''}<button type="button" class="mx-link" onclick={() => openMx('titlecard', sn)}>{sn === 0 ? 'Specials' : `S${sn}`}: {eps.length}</button>{/each})
-        {/if}
-      </span>
-    </div>
-  {/if}
-
   {#if error}
     <div class="err">{error}</div>
   {:else if !data}
@@ -434,6 +413,31 @@
         </Collapsible>
       {/if}
     {/if}
+  {/if}
+
+  <!-- After the artwork on disk: what Mediux has besides. -->
+  {#if mx && mx.total > 0}
+    <div class="mx-banner">
+      <span class="source-badge mediux">Mediux</span>
+      <span class="mx-text">
+        Available but not downloaded:
+        {#each [...mx.art] as slot, i (slot)}
+          {i > 0 ? ', ' : ''}<button type="button" class="mx-link" onclick={() => openMx(SLOT_KIND[slot])}>{SLOT_LABEL[slot].toLowerCase()}</button>
+        {/each}
+        {#if mx.posters.length}
+          {mx.art.size ? ' · ' : ''}<button type="button" class="mx-link" onclick={() => openMx('seasonPoster', mx.posters.length === 1 ? mx.posters[0] : null)}>
+            {mx.posters.length} season {mx.posters.length === 1 ? 'poster' : 'posters'}
+          </button>
+        {/if}
+        {#if mx.cardCount}
+          {mx.art.size || mx.posters.length ? ' · ' : ''}{mx.cardCount} title {mx.cardCount === 1 ? 'card' : 'cards'}
+          <!-- Each season kept together with its bracket or comma. -->
+          {#each [...mx.cards.entries()] as [sn, eps], i (sn)}
+            <span class="mx-season">{i === 0 ? '(' : ''}<button type="button" class="mx-link" onclick={() => openMx('titlecard', sn)}>{sn === 0 ? 'Specials' : `S${sn}`}: {eps.length}</button>{i === mx.cards.size - 1 ? ')' : ','}</span>{' '}
+          {/each}
+        {/if}
+      </span>
+    </div>
   {/if}
 </div>
 
@@ -554,11 +558,12 @@
   /* Mediux availability */
   .mx-banner {
     display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
-    margin: 4px 0 12px; padding: 8px 10px; font-size: 13px;
+    margin: 10px 0 2px; padding: 8px 10px; font-size: 13px;
     border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
     background: color-mix(in srgb, var(--accent) 8%, transparent);
     border-radius: 8px;
   }
+  .mx-season { white-space: nowrap; }
   .mx-text { flex: 1; min-width: 0; line-height: 1.6; }
   .mx-link {
     background: none; border: none; padding: 0; font: inherit; cursor: pointer;
