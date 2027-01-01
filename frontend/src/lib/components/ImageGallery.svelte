@@ -1,11 +1,15 @@
 <script>
   import { downloads } from '../stores/downloads.svelte.js';
   import { api } from '../api.js';
+  import { fadeIn } from '../fadeIn.js';
   import { toasts } from '../stores/toast.svelte.js';
   import { dialog } from '../stores/dialog.svelte.js';
   import { saveWithConflictPrompt } from '../saveConflict.js';
   import { GRID_SIZES, columnCount, ASPECT_RATIO } from '../constants.js';
   import Icon from './Icon.svelte';
+  import Segment from './Segment.svelte';
+  import StatusMark from './StatusMark.svelte';
+  import GridSkeleton from './GridSkeleton.svelte';
   import FlipButton from './FlipButton.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
   import NewSavesBar from './NewSavesBar.svelte';
@@ -185,22 +189,14 @@
         <span class="tertiary save-hint touch-only">Tap to save · swipe right to go back</span>
       {/if}
       <FlipButton bind:active={mirror} />
-      <div class="grid-size">
-        {#each GRID_SIZES as gs (gs.id)}
-          <button
-            class="gs-btn"
-            class:active={localGrid === gs.id}
-            title={`${gs.name} (Ctrl+${gs.shortcut})`}
-            onclick={() => setGrid(gs.id)}
-          >{gs.name}</button>
-        {/each}
-      </div>
+      <Segment small label="Image size" value={localGrid} onChange={setGrid}
+        items={GRID_SIZES.map((g) => ({ id: g.id, title: g.name, hint: `${g.name} (Ctrl+${g.shortcut})` }))} />
     </div>
   </header>
 
   <div class="g-body">
     {#if loading}
-      <div class="center"><div class="spinner"></div></div>
+      <GridSkeleton {columns} {ratio} label="Loading images" />
     {:else if error}
       <div class="center tertiary">{error}</div>
     {:else if images.length === 0}
@@ -219,18 +215,11 @@
               src={api.thumbUrl(image.filePath, thumbSize)}
               alt=""
               loading="lazy"
+              use:fadeIn
               style={`aspect-ratio: ${ratio};`}
             />
             <span class="badge">{image.width}×{image.height}</span>
-            {#if statusOf(image) === 'saving'}
-              <span class="state"><span class="mini-spinner"></span></span>
-            {:else if statusOf(image) === 'queued'}
-              <span class="state queued" title="Queued"><Icon name="clock" size={13} /></span>
-            {:else if statusOf(image) === 'saved'}
-              <span class="state ok" title="Saved"><Icon name="check" size={14} /></span>
-            {:else if statusOf(image) === 'failed'}
-              <span class="state bad" title="Save failed"><Icon name="close" size={13} /></span>
-            {/if}
+            {#if statusOf(image)}<StatusMark tile status={statusOf(image)} />{/if}
           </button>
         {/each}
       </div>
@@ -270,22 +259,10 @@
   .g-count { margin-left: 8px; font-size: 12px; }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
-  .grid-size { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-  .gs-btn {
-    background: var(--bg-elevated);
-    border: none;
-    border-right: 1px solid var(--border);
-    color: var(--text-secondary);
-    padding: 6px 10px;
-    font-size: 12px;
-  }
-  .gs-btn:last-child { border-right: none; }
-  .mirror-hint { color: var(--accent); }
+  .mirror-hint { color: var(--accent-text); }
   /* Preview of the flip: only the image is mirrored, not the size badge. */
   .cell.mirrored img { transform: scaleX(-1); }
   .cell.mirrored { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-  .gs-btn:hover { color: var(--text); }
-  .gs-btn.active { background: var(--accent); color: #fff; }
 
   .g-body {
     flex: 1; overflow-y: auto; padding: 20px;
@@ -295,14 +272,6 @@
   .center { display: flex; align-items: center; justify-content: center; height: 60vh; }
 
   .grid { display: grid; gap: 16px; }
-  .state {
-    position: absolute; top: 6px; right: 6px; width: 22px; height: 22px;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(0,0,0,0.72); border-radius: 50%; color: #fff;
-  }
-  .state.ok { background: var(--success); }
-  .state.bad { background: var(--danger); }
-  .state.queued { color: rgba(255,255,255,0.8); }
   .cell {
     position: relative;
     touch-action: manipulation;

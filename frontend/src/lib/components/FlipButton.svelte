@@ -25,5 +25,5 @@
     padding: 5px 10px; font-size: 12px;
   }
   .flip-btn:hover { color: var(--text); }
-  .flip-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .flip-btn.active { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 </style>

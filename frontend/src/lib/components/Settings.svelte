@@ -11,8 +11,10 @@
   import { dialog } from '../stores/dialog.svelte.js';
   import { isDefaultEnter } from '../dialogKeys.js';
   import Icon from './Icon.svelte';
+  import { modalFocus } from '../modalFocus.js';
   import AboutContent from './AboutContent.svelte';
-  import { mediuxLanguageName } from '../constants.js';
+  import { mediuxLanguageName, GRID_SIZES } from '../constants.js';
+  import Segment from './Segment.svelte';
 
   // Orders for the library poster grid (same keys as PosterGrid.svelte).
   const GRID_SORTS = [
@@ -372,10 +374,10 @@
 {/snippet}
 
 <div class="backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div class="modal" role="dialog" aria-modal="true" use:modalFocus aria-labelledby="settings-title">
     <header class="m-head">
       <div class="m-title" id="settings-title">Settings</div>
-      <button class="icon-btn" onclick={requestClose} title="Close"><Icon name="close" /></button>
+      <button class="icon-btn" onclick={requestClose} title="Close" aria-label="Close"><Icon name="close" /></button>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="Settings sections">
@@ -405,13 +407,9 @@
           <h3>Display</h3>
           <div class="field">
             <span class="label">Default grid size</span>
-            <div class="segmented" role="group" aria-label="Default grid size">
-              {#each ['tiny', 'small', 'medium', 'large'] as g}
-                <button type="button" class:active={settings.gridSize === g} onclick={() => (settings.gridSize = g)}>
-                  {g[0].toUpperCase() + g.slice(1)}
-                </button>
-              {/each}
-            </div>
+            <Segment small label="Default grid size" value={settings.gridSize}
+              items={GRID_SIZES.map((g) => ({ id: g.id, title: g.name }))}
+              onChange={(g) => (settings.gridSize = g)} />
           </div>
           <label class="check">
             <input type="checkbox" bind:checked={settings.showTMDBID} />
@@ -626,7 +624,7 @@
               {/each}
             </ol>
             <div class="lang-add">
-              <select bind:value={addLang}>
+              <select bind:value={addLang} aria-label="Add a language">
                 <option value="">Add a language…</option>
                 <option value="xx">Textless (xx)</option>
                 {#each mediuxLangs.filter((l) => l.code !== 'xx') as l (l.code)}
@@ -680,7 +678,7 @@
           {#each SLOTS as slot (slot.key)}
             <span class="lib-label">{slot.label}</span>
             {#if plexLibs.length > 0}
-              <select class="input" value={libraries[slot.key].sectionId}
+              <select class="input" aria-label={`Plex library for ${slot.label}`} value={libraries[slot.key].sectionId}
                 onchange={(e) => applyLib(slot.key, e.currentTarget.value)}>
                 <option value="">None</option>
                 {#each plexLibs as lib (lib.key)}
@@ -823,18 +821,10 @@
   .field-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
   .narrow { max-width: 200px; }
 
-  .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-  .segmented button {
-    background: var(--bg-input); border: none; color: var(--text-secondary);
-    padding: 6px 14px; font-size: 13px; border-right: 1px solid var(--border);
-  }
-  .segmented button:last-child { border-right: none; }
-  .segmented button.active { background: var(--accent); color: #fff; }
-
   .badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--border); color: var(--text-secondary); }
   .badge.override { border-color: var(--accent); color: #9cc2ff; }
   .badge.unset { border-color: var(--warning); color: #f5cf8f; }
-  .link { background: none; border: none; color: var(--accent); font-size: 12px; padding: 0; margin-left: auto; }
+  .link { background: none; border: none; color: var(--accent-text); font-size: 12px; padding: 0; margin-left: auto; }
   .link:hover:not(:disabled) { text-decoration: underline; }
   .link:disabled { color: var(--text-tertiary); cursor: not-allowed; }
 
@@ -850,7 +840,7 @@
   .btn.small { padding: 4px 10px; font-size: 12px; }
   .spinner.tiny { width: 12px; height: 12px; border-width: 2px; }
   .test-ok { font-size: 12px; color: var(--success); display: inline-flex; align-items: center; gap: 4px; }
-  .test-fail { font-size: 12px; color: var(--danger); }
+  .test-fail { font-size: 12px; color: var(--danger-text); }
   .test-note { font-size: 12px; color: var(--text-tertiary); }
 
   .readonly { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-input); }

@@ -1,6 +1,8 @@
 <script>
   import { api } from '../api.js';
+  import { fadeIn } from '../fadeIn.js';
   import Icon from './Icon.svelte';
+  import Segment from './Segment.svelte';
   import LocalAssets from './LocalAssets.svelte';
   import { toasts } from '../stores/toast.svelte.js';
   import { sortResults, SORT_MODES } from '../sortResults.js';
@@ -157,19 +159,11 @@
     {#if canSort}
       <div class="sort-bar">
         <span class="tertiary">{results.length} results</span>
-        <div class="sort-seg" role="group" aria-label="Sort results">
-          {#each SORT_MODES as m (m.id)}
-            <button
-              type="button"
-              class:active={sortMode === m.id}
-              aria-pressed={sortMode === m.id}
-              title={m.id === 'newest'
-                ? 'Exact title matches first, then newest first'
-                : 'TMDB relevance order'}
-              onclick={() => setSort(m.id)}
-            >{m.label}</button>
-          {/each}
-        </div>
+        <Segment small label="Sort results" value={sortMode} onChange={setSort}
+          items={SORT_MODES.map((m) => ({
+            id: m.id, title: m.label,
+            hint: m.id === 'newest' ? 'Exact title matches first, then newest first' : 'TMDB relevance order'
+          }))} />
       </div>
     {/if}
     {#each sorted as item (item.id)}
@@ -177,7 +171,7 @@
        <div class="row-main">
         <div class="thumb">
           {#if item.posterPath}
-            <img src={api.thumbUrl(item.posterPath, 'w185')} alt="" loading="lazy" />
+            <img src={api.thumbUrl(item.posterPath, 'w185')} alt="" loading="lazy" use:fadeIn />
           {:else}
             <div class="thumb-empty"></div>
           {/if}
@@ -336,14 +330,6 @@
   .empty { padding: 40px; text-align: center; }
   .results { display: flex; flex-direction: column; gap: 10px; }
   .sort-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }
-  .sort-seg { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-  .sort-seg button {
-    background: var(--bg-elevated); border: none; border-right: 1px solid var(--border);
-    color: var(--text-secondary); padding: 5px 10px; font-size: 12px; cursor: pointer;
-  }
-  .sort-seg button:last-child { border-right: none; }
-  .sort-seg button.active { background: var(--accent); color: #fff; }
-  @media (hover: hover) { .sort-seg button:not(.active):hover { color: var(--text); } }
   .row {
     background: var(--bg-elevated);
     border: 1px solid var(--border-subtle);
@@ -362,7 +348,7 @@
   .row-main > .button-area { grid-column: 2; }
   .lbl-short { display: none; }
   .thumb { flex: 0 0 80px; }
-  .thumb img { width: 80px; border-radius: 6px; display: block; }
+  .thumb img { width: 80px; aspect-ratio: 2 / 3; border-radius: 6px; display: block; }
   .tmdb-id {
     display: block;
     width: 80px;
@@ -408,7 +394,7 @@
     width: 26px; height: 22px; padding: 0; line-height: 0; border-radius: 4px;
     background: transparent;
     border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .pum-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); }
   .pum-toggle .mini-spinner { width: 12px; height: 12px; }
@@ -464,11 +450,11 @@
     background: #01b4e4; border-color: #01b4e4; color: #06222b; font-weight: 600;
   }
   .side .silo-btn:hover { background: #019fca; border-color: #019fca; }
-  /* Update Servers in the app logo's blue. */
+  /* Update Servers in the app's blue. */
   .side .servers-btn {
-    background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600;
+    background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; font-weight: 600;
   }
-  .side .servers-btn:hover { background: #2f6fd6; border-color: #2f6fd6; }
+  .side .servers-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
   /* Phones: poster and text side by side at the top, then the actions at
      full card width. Primary actions (Update Plex, Update Silo) come first

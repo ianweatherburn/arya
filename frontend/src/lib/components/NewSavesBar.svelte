@@ -66,7 +66,7 @@
   .btn { font-weight: 600; }
   .plex { background: #e5a00d; border-color: #e5a00d; color: #1f2326; }
   .silo { background: #01b4e4; border-color: #01b4e4; color: #1f2326; }
-  .servers { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+  .servers { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
   .btn:disabled { opacity: 0.55; }
   @media (max-width: 640px) {
     .actions { width: 100%; }

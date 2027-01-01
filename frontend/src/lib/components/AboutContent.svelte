@@ -85,7 +85,7 @@
   .host { font-size: 12px; }
   @media (hover: hover) { .service:hover .host { color: var(--text); text-decoration: underline; } }
   .licence { font-size: 13px; margin: 0; }
-  .licence a { color: var(--accent); margin-left: 4px; }
+  .licence a { color: var(--accent-text); margin-left: 4px; }
   .note { font-size: 12px; margin: 10px 0 4px; line-height: 1.45; }
   @media (max-width: 640px) {
     .service { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }

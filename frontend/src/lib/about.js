@@ -4,6 +4,18 @@
 
 export const RELEASES = [
   {
+    version: '1.87',
+    date: 'January 2027',
+    changes: [
+      'Loading shows the shape of what is coming instead of a spinner, and posters fade in as they arrive.',
+      'Every gallery and the update dialog now use the same mark for an image that is waiting, being saved, saved or failed. Failed saves are marked in the Mediux and ThePosterDB galleries too.',
+      'The Shows / Movies / Collections, sort and grid size pickers have a new look, and the arrow keys work in them.',
+      'Small grey text, links and blue buttons are easier to read.',
+      'Keyboard: Tab stays inside an open dialog, and closing it returns to the button that opened it.',
+      'On a phone, the sort button above the library stays on one line.'
+    ]
+  },
+  {
     version: '1.86',
     date: 'January 2027',
     changes: [

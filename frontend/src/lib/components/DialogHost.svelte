@@ -2,21 +2,15 @@
   // Renders the active dialog from the dialog store. Mounted once in App.
   import { dialog } from '../stores/dialog.svelte.js';
   import { isDefaultEnter } from '../dialogKeys.js';
+  import { modalFocus } from '../modalFocus.js';
 
   // Enter presses the default choice (the primary option, else the first);
   // Escape presses Cancel. The default button also gets focus, so it is
   // visibly the one Enter will press. Tabbing to another button and
   // pressing Enter presses that button instead.
-  let defaultButton = $state(null);
-
   function defaultOption(d) {
     return d.options.find((o) => o.primary) ?? d.options[0] ?? null;
   }
-
-  $effect(() => {
-    if (!dialog.current) return;
-    defaultButton?.focus();
-  });
 
   function onKeydown(e) {
     if (!dialog.current) return;
@@ -40,6 +34,7 @@
 <svelte:window onkeydowncapture={onKeydown} />
 
 {#if dialog.current}
+  {#key dialog.current}
   {@const d = dialog.current}
   {@const def = defaultOption(d)}
   <div
@@ -47,7 +42,7 @@
     role="presentation"
     onclick={(e) => { if (e.target === e.currentTarget) dialog.answer(null); }}
   >
-    <div class="box" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title">
+    <div class="box" role="alertdialog" aria-modal="true" use:modalFocus aria-labelledby="dlg-title">
       <div class="title" id="dlg-title">{d.title}</div>
       <p class="msg">{d.message}</p>
       {#if d.detail}<p class="detail tertiary">{d.detail}</p>{/if}
@@ -55,7 +50,7 @@
         <button class="btn" onclick={() => dialog.answer(null)}>Cancel <kbd>Esc</kbd></button>
         {#each d.options as o (o.id)}
           {#if o === def}
-            <button bind:this={defaultButton} class="btn" class:btn-primary={o.primary} class:danger={o.danger} onclick={() => dialog.answer(o.id)}>{o.label} <kbd>↵</kbd></button>
+            <button data-autofocus class="btn" class:btn-primary={o.primary} class:danger={o.danger} onclick={() => dialog.answer(o.id)}>{o.label} <kbd>↵</kbd></button>
           {:else}
             <button class="btn" class:btn-primary={o.primary} class:danger={o.danger} onclick={() => dialog.answer(o.id)}>{o.label}</button>
           {/if}
@@ -63,6 +58,7 @@
       </div>
     </div>
   </div>
+  {/key}
 {/if}
 
 <style>
@@ -85,6 +81,6 @@
     border: 1px solid currentColor; border-radius: 4px; padding: 0 4px;
   }
   @media (hover: none) and (pointer: coarse) { kbd { display: none; } }
-  .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
-  .btn.danger:hover { background: #c84444; border-color: #c84444; }
+  .btn.danger { background: var(--danger-fill); border-color: var(--danger-fill); color: #fff; }
+  .btn.danger:hover { background: #b53333; border-color: #b53333; }
 </style>

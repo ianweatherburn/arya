@@ -19,6 +19,7 @@
   import { fly } from 'svelte/transition';
   import { api } from '../api.js';
   import Icon from './Icon.svelte';
+  import { modalFocus } from '../modalFocus.js';
 
   let { items, index = 0, onIndexChange, onClose } = $props();
 
@@ -223,6 +224,7 @@
   class="viewer"
   data-no-swipe-back
   role="dialog"
+  use:modalFocus
   aria-modal="true"
   aria-label="Image viewer"
   tabindex="-1"

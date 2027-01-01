@@ -552,7 +552,7 @@
   @media (hover: hover) { .brand-version:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; } }
   .top-actions { display: flex; align-items: center; gap: 2px; }
   .scan-btn { position: relative; }
-  .scan-btn.running { color: var(--accent); }
+  .scan-btn.running { color: var(--accent-text); }
   .scan-btn.running::after {
     content: ''; position: absolute; top: 5px; right: 8px;
     width: 7px; height: 7px; border-radius: 50%; background: var(--success);

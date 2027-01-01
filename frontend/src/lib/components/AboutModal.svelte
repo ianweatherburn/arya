@@ -2,6 +2,7 @@
   // About, opened from the version number in the title bar.
   import AboutContent from './AboutContent.svelte';
   import Icon from './Icon.svelte';
+  import { modalFocus } from '../modalFocus.js';
   let { onClose } = $props();
   function onKeydown(e) {
     if (e.key === 'Escape') { e.preventDefault(); onClose?.(); }
@@ -11,7 +12,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
+  <div class="modal" role="dialog" aria-modal="true" use:modalFocus aria-labelledby="about-title">
     <header>
       <div class="title" id="about-title">About</div>
       <button class="icon-btn" onclick={() => onClose?.()} title="Close" aria-label="Close"><Icon name="close" /></button>

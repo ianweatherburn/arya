@@ -21,11 +21,15 @@
   // both / Cancel rules as TMDB and Mediux. Files: poster.jpg, SeasonNN.jpg
   // (Season00 = Specials).
   import { api } from '../api.js';
+  import { fadeIn } from '../fadeIn.js';
   import { toasts } from '../stores/toast.svelte.js';
   import { dialog } from '../stores/dialog.svelte.js';
   import { saveWithConflictPrompt } from '../saveConflict.js';
   import { GRID_SIZES, mediuxColumnCount } from '../constants.js';
   import Icon from './Icon.svelte';
+  import Segment from './Segment.svelte';
+  import StatusMark from './StatusMark.svelte';
+  import GridSkeleton from './GridSkeleton.svelte';
   import FlipButton from './FlipButton.svelte';
   import OnDiskStrip from './OnDiskStrip.svelte';
   import NewSavesBar from './NewSavesBar.svelte';
@@ -549,12 +553,8 @@
         <span class="tertiary save-hint touch-only">Tap a poster to save it · swipe right to go back</span>
       {/if}
       <FlipButton bind:active={mirror} />
-      <div class="grid-size">
-        {#each GRID_SIZES as gs (gs.id)}
-          <button class="gs-btn" class:active={localGrid === gs.id} title={`${gs.name} (Ctrl+${gs.shortcut})`}
-            onclick={() => setGrid(gs.id)}>{gs.name}</button>
-        {/each}
-      </div>
+      <Segment small label="Image size" value={localGrid} onChange={setGrid}
+        items={GRID_SIZES.map((g) => ({ id: g.id, title: g.name, hint: `${g.name} (Ctrl+${g.shortcut})` }))} />
     </div>
 
     <div class="chips">
@@ -629,7 +629,7 @@
       </section>
 
     {:else if matching && !match}
-      <div class="center"><div class="spinner"></div></div>
+      <GridSkeleton sets={view === 'sets'} {columns} label="Loading from ThePosterDB" />
     {:else if matchError}
       <div class="empty-notice is-error">
         <div class="en-heading"><Icon name="alert" size={18} /> Error</div>
@@ -789,18 +789,12 @@
               title={cellTitle(p)}
             >
               {#if p.thumbnail}
-                <img src={p.thumbnail} alt={posterLabel(p)} loading="lazy" onerror={(e) => thumbError(e, p)} />
+                <img src={p.thumbnail} alt={posterLabel(p)} loading="lazy" use:fadeIn onerror={(e) => thumbError(e, p)} />
               {:else}
                 <span class="noimg tertiary">No preview</span>
               {/if}
               <span class="label">{posterLabel(p)}</span>
-              {#if statusOf(p) === 'saving'}
-                <span class="state"><span class="mini-spinner"></span></span>
-              {:else if statusOf(p) === 'queued'}
-                <span class="state queued" title="Queued"><Icon name="clock" size={13} /></span>
-              {:else if statusOf(p) === 'saved'}
-                <span class="state ok"><Icon name="check" size={14} /></span>
-              {/if}
+              {#if statusOf(p)}<StatusMark tile status={statusOf(p)} />{/if}
               {#if !showCredit && files?.length && statusOf(p) !== 'saved'}
                 <span class="on-disk" title={`Already on disk as ${files[0].name}`}><Icon name="folder" size={11} /> On disk</span>
               {/if}
@@ -836,15 +830,9 @@
               onclick={(e) => saveZipOne(f, takeFlip(e))}
               title={matched ? (onDisk?.length ? `Already on disk as ${onDisk[0].name}` : `Save as ${zipFileName(f)}`) : `${f.fileName}: not this title`}
             >
-              <img src={api.tpdbZipPreviewUrl(zip.id, f.index)} alt={f.title} loading="lazy" />
+              <img src={api.tpdbZipPreviewUrl(zip.id, f.index)} alt={f.title} loading="lazy" use:fadeIn />
               <span class="label">{f.title}</span>
-              {#if st === 'saving'}
-                <span class="state"><span class="mini-spinner"></span></span>
-              {:else if st === 'queued'}
-                <span class="state queued"><Icon name="clock" size={13} /></span>
-              {:else if st === 'saved'}
-                <span class="state ok"><Icon name="check" size={14} /></span>
-              {/if}
+              {#if st}<StatusMark tile status={st} />{/if}
               {#if onDisk?.length && st !== 'saved'}
                 <span class="on-disk"><Icon name="folder" size={11} /> On disk</span>
               {/if}
@@ -877,18 +865,10 @@
   .g-title .source-badge { margin-right: 8px; vertical-align: 2px; }
   .g-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .save-hint { font-size: 12px; }
-  .mirror-hint { color: var(--accent); }
+  .mirror-hint { color: var(--accent-text); }
   /* Preview of the flip: only the image is mirrored, not its labels. */
   .cell.mirrored img { transform: scaleX(-1); }
   .cell.mirrored { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-  .grid-size { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-  .gs-btn {
-    background: var(--bg-elevated); border: none; border-right: 1px solid var(--border);
-    color: var(--text-secondary); padding: 6px 10px; font-size: 12px;
-  }
-  .gs-btn:last-child { border-right: none; }
-  .gs-btn:hover { color: var(--text); }
-  .gs-btn.active { background: var(--accent); color: #fff; }
 
   .chips { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .chip {
@@ -896,8 +876,9 @@
     border-radius: 999px; padding: 4px 12px; font-size: 12px;
   }
   .chip:hover { color: var(--text); }
-  .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chip.active { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
   .chip-count { margin-left: 4px; font-size: 11px; opacity: 0.8; }
+  .chip.active .chip-count { opacity: 1; }
   .paste { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; flex: 0 1 420px; min-width: 220px; }
   .paste-input { flex: 1; min-width: 0; padding: 4px 10px; font-size: 12px; }
 
@@ -908,7 +889,7 @@
   }
   .center { display: flex; align-items: center; justify-content: center; height: 60vh; text-align: center; }
   .inline-load { display: flex; align-items: center; gap: 8px; padding: 12px 0 4px 22px; font-size: 13px; }
-  .err { color: var(--danger); }
+  .err { color: var(--danger-text); }
   .more { display: flex; justify-content: center; padding-top: 14px; }
 
   .set {
@@ -927,7 +908,7 @@
     font-size: 11px; padding: 1px 8px; border-radius: 999px;
     border: 1px solid var(--border); color: var(--text-secondary);
   }
-  .link { background: none; border: none; padding: 0; color: var(--accent); font-size: 12px; cursor: pointer; }
+  .link { background: none; border: none; padding: 0; color: var(--accent-text); font-size: 12px; cursor: pointer; }
   .link:hover { text-decoration: underline; }
 
   .group-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; margin: 14px 0 8px; }
@@ -987,13 +968,6 @@
     .touch-only { display: inline; }
     .pointer-only { display: none; }
   }
-  .state {
-    position: absolute; top: 6px; right: 6px; width: 22px; height: 22px;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(0,0,0,0.72); border-radius: 50%; color: #fff;
-  }
-  .state.ok { background: var(--success); }
-  .state.queued { color: rgba(255,255,255,0.8); }
   .on-disk {
     position: absolute; top: 6px; left: 6px;
     display: inline-flex; align-items: center; gap: 4px;
@@ -1015,11 +989,11 @@
     background: color-mix(in srgb, var(--danger) 7%, transparent);
     border-radius: 12px;
   }
-  .en-heading { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); font-weight: 600; font-size: 16px; }
+  .en-heading { display: inline-flex; align-items: center; gap: 6px; color: var(--danger-text); font-weight: 600; font-size: 16px; }
   .en-title { font-size: 16px; font-weight: 600; }
-  .is-error .en-title { color: var(--danger); }
+  .is-error .en-title { color: var(--danger-text); }
   .en-sub { font-size: 13px; }
-  .en-sub a { color: var(--accent); }
+  .en-sub a { color: var(--accent-text); }
   .en-toggle { margin-top: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
   .candidates { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
   .cand { display: inline-flex; align-items: center; gap: 4px; }
